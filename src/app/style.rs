@@ -1,8 +1,8 @@
 //! Palette and widget styles of the RapidPost dark theme.
 
+use iced::theme::Palette;
 use iced::widget::{button, container};
 use iced::{Background, Border, Color, Theme};
-use iced::theme::Palette;
 
 use rapidpost::model::Method;
 
@@ -90,7 +90,11 @@ pub fn status_color(code: u16) -> Color {
 fn framed(background: Color, border: Color, radius: f32) -> container::Style {
     container::Style {
         background: Some(Background::Color(background)),
-        border: Border { color: border, width: 1.0, radius: radius.into() },
+        border: Border {
+            color: border,
+            width: 1.0,
+            radius: radius.into(),
+        },
         ..container::Style::default()
     }
 }
@@ -122,7 +126,10 @@ pub fn scrim(_: &Theme) -> container::Style {
 pub fn pill(color: Color) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(color)),
-        border: Border { radius: 4.0.into(), ..Border::default() },
+        border: Border {
+            radius: 4.0.into(),
+            ..Border::default()
+        },
         ..container::Style::default()
     }
 }

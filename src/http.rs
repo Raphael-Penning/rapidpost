@@ -13,7 +13,11 @@ pub fn build_url(req: &Request) -> Result<url::Url, String> {
     if raw.is_empty() {
         return Err("URL is empty".into());
     }
-    let with_scheme = if raw.contains("://") { raw.to_string() } else { format!("http://{raw}") };
+    let with_scheme = if raw.contains("://") {
+        raw.to_string()
+    } else {
+        format!("http://{raw}")
+    };
     let mut url = url::Url::parse(&with_scheme).map_err(|e| format!("Invalid URL: {e}"))?;
     {
         let extra: Vec<(String, String)> = req
@@ -22,9 +26,11 @@ pub fn build_url(req: &Request) -> Result<url::Url, String> {
             .filter(|p| p.enabled && !p.key.is_empty())
             .map(|p| (p.key.clone(), p.value.clone()))
             .chain(match &req.auth {
-                Auth::ApiKey { key, value, in_header: false } if !key.is_empty() => {
-                    Some((key.clone(), value.clone()))
-                }
+                Auth::ApiKey {
+                    key,
+                    value,
+                    in_header: false,
+                } if !key.is_empty() => Some((key.clone(), value.clone())),
                 _ => None,
             })
             .collect();
@@ -57,7 +63,11 @@ pub fn effective_headers(req: &Request) -> Vec<(String, String)> {
             let enc = base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
             headers.push(("Authorization".into(), format!("Basic {enc}")));
         }
-        Auth::ApiKey { key, value, in_header: true } if !key.is_empty() && !has(&headers, key) => {
+        Auth::ApiKey {
+            key,
+            value,
+            in_header: true,
+        } if !key.is_empty() && !has(&headers, key) => {
             headers.push((key.clone(), value.clone()));
         }
         _ => {}
@@ -117,8 +127,11 @@ pub async fn send(req: Request) -> Result<Response, String> {
         Body::None => builder,
         Body::Raw { text, .. } => builder.body(text),
         Body::UrlEncoded(kvs) => {
-            let pairs: Vec<(&str, &str)> =
-                kvs.iter().filter(|k| k.enabled).map(|k| (k.key.as_str(), k.value.as_str())).collect();
+            let pairs: Vec<(&str, &str)> = kvs
+                .iter()
+                .filter(|k| k.enabled)
+                .map(|k| (k.key.as_str(), k.value.as_str()))
+                .collect();
             builder.form(&pairs)
         }
         Body::FormData(kvs) => {
@@ -142,7 +155,10 @@ pub async fn send(req: Request) -> Result<Response, String> {
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| describe_error(&e))? {
         if body.len() + chunk.len() > MAX_BODY_BYTES {
-            return Err(format!("Response body exceeds the {} MB limit", MAX_BODY_BYTES / (1024 * 1024)));
+            return Err(format!(
+                "Response body exceeds the {} MB limit",
+                MAX_BODY_BYTES / (1024 * 1024)
+            ));
         }
         body.extend_from_slice(&chunk);
     }
@@ -166,17 +182,30 @@ mod tests {
         let req = Request {
             url: "example.com/a?x=1".into(),
             params: vec![KeyValue::new("y", "2 3")],
-            auth: Auth::ApiKey { key: "k".into(), value: "v".into(), in_header: false },
+            auth: Auth::ApiKey {
+                key: "k".into(),
+                value: "v".into(),
+                in_header: false,
+            },
             ..Default::default()
         };
-        assert_eq!(build_url(&req).unwrap().as_str(), "http://example.com/a?x=1&y=2+3&k=v");
+        assert_eq!(
+            build_url(&req).unwrap().as_str(),
+            "http://example.com/a?x=1&y=2+3&k=v"
+        );
     }
 
     #[test]
     fn headers_add_auth_and_content_type() {
         let req = Request {
-            auth: Auth::Basic { username: "u".into(), password: "p".into() },
-            body: Body::Raw { language: RawLanguage::Json, text: "{}".into() },
+            auth: Auth::Basic {
+                username: "u".into(),
+                password: "p".into(),
+            },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: "{}".into(),
+            },
             ..Default::default()
         };
         let h = effective_headers(&req);
@@ -217,7 +246,10 @@ mod network {
         let req = Request {
             method: Method::Post,
             url: "https://httpbin.org/post".into(),
-            body: Body::Raw { language: RawLanguage::Json, text: r#"{"name":"rapid \"q\""}"#.into() },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: r#"{"name":"rapid \"q\""}"#.into(),
+            },
             ..Default::default()
         };
         let resp = send(req).await.expect("POST succeeds");
@@ -232,7 +264,10 @@ mod network {
     async fn basic_auth_ok_and_wrong_password() {
         let ok = Request {
             url: "https://httpbin.org/basic-auth/user/pass".into(),
-            auth: Auth::Basic { username: "user".into(), password: "pass".into() },
+            auth: Auth::Basic {
+                username: "user".into(),
+                password: "pass".into(),
+            },
             ..Default::default()
         };
         let resp = send(ok).await.expect("auth request succeeds");
@@ -241,7 +276,10 @@ mod network {
 
         let bad = Request {
             url: "https://httpbin.org/basic-auth/user/pass".into(),
-            auth: Auth::Basic { username: "user".into(), password: "wrong".into() },
+            auth: Auth::Basic {
+                username: "user".into(),
+                password: "wrong".into(),
+            },
             ..Default::default()
         };
         assert_eq!(send(bad).await.expect("request completes").status, 401);
@@ -270,8 +308,14 @@ mod limits {
                 }
             }
         });
-        let req = Request { url: format!("http://127.0.0.1:{port}/"), ..Default::default() };
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let req = Request {
+            url: format!("http://127.0.0.1:{port}/"),
+            ..Default::default()
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
         let err = rt.block_on(send(req)).expect_err("body over the cap must fail");
         assert!(err.contains("limit"), "{err}");
     }

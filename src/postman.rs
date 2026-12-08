@@ -27,9 +27,11 @@ pub fn import_collection(json: &str) -> Result<Collection, String> {
     let info = obj.get("info").and_then(Value::as_object);
     let item_list = obj.get("item");
     if info.is_none() && !item_list.is_some_and(Value::is_array) {
-        return Err("Not a Postman collection: expected an \"info\" object or an \"item\" array \
+        return Err(
+            "Not a Postman collection: expected an \"info\" object or an \"item\" array \
                     (Postman Collection v2.0 or v2.1)."
-            .into());
+                .into(),
+        );
     }
 
     let id = info
@@ -40,7 +42,12 @@ pub fn import_collection(json: &str) -> Result<Collection, String> {
     let inherited = parse_auth(obj.get("auth")).unwrap_or(Auth::None);
     let variables = kvs(obj.get("variable"));
     let items = import_items(item_list, &inherited)?;
-    Ok(Collection { id, name, items, variables })
+    Ok(Collection {
+        id,
+        name,
+        items,
+        variables,
+    })
 }
 
 /// Export as Postman Collection v2.1 JSON (pretty-printed).
@@ -62,7 +69,9 @@ pub fn export_collection(c: &Collection) -> String {
 /// Import a Postman environment JSON document (`{name, values: [...]}`).
 pub fn import_environment(json: &str) -> Result<Environment, String> {
     let root: Value = serde_json::from_str(json).map_err(|e| format!("Invalid JSON: {e}"))?;
-    let obj = root.as_object().ok_or("Not a Postman environment: the top-level value must be an object.")?;
+    let obj = root
+        .as_object()
+        .ok_or("Not a Postman environment: the top-level value must be an object.")?;
     let values = obj
         .get("values")
         .and_then(Value::as_array)
@@ -146,7 +155,11 @@ fn import_item(v: &Value, inherited: &Auth) -> Result<Option<Item>, String> {
         return Ok(None);
     };
     let auth = parse_auth(obj.get("auth")).unwrap_or_else(|| inherited.clone());
-    Ok(Some(Item::Folder { id, name, items: import_items(Some(children), &auth)? }))
+    Ok(Some(Item::Folder {
+        id,
+        name,
+        items: import_items(Some(children), &auth)?,
+    }))
 }
 
 fn import_request(id: Uuid, name: String, req: &Value, inherited: &Auth) -> Request {
@@ -221,7 +234,11 @@ fn query_pairs(query: &str) -> Vec<KeyValue> {
 
 fn url_from_parts(o: &Map<String, Value>) -> String {
     let mut s = String::new();
-    if let Some(p) = o.get("protocol").and_then(Value::as_str).filter(|p| !p.is_empty()) {
+    if let Some(p) = o
+        .get("protocol")
+        .and_then(Value::as_str)
+        .filter(|p| !p.is_empty())
+    {
         s.push_str(p);
         s.push_str("://");
     }
@@ -265,7 +282,10 @@ fn parse_body(v: Option<&Value>) -> Body {
                 .and_then(Value::as_str)
                 .map(parse_language)
                 .unwrap_or(RawLanguage::Text);
-            Body::Raw { language, text: text(o.get("raw")) }
+            Body::Raw {
+                language,
+                text: text(o.get("raw")),
+            }
         }
         "urlencoded" => Body::UrlEncoded(kvs(o.get("urlencoded"))),
         "formdata" => Body::FormData(
@@ -279,7 +299,10 @@ fn parse_body(v: Option<&Value>) -> Body {
                 })
                 .unwrap_or_default(),
         ),
-        "graphql" => Body::Raw { language: RawLanguage::Json, text: graphql_to_json(o.get("graphql")) },
+        "graphql" => Body::Raw {
+            language: RawLanguage::Json,
+            text: graphql_to_json(o.get("graphql")),
+        },
         _ => Body::None,
     }
 }
@@ -315,7 +338,9 @@ fn parse_auth(v: Option<&Value>) -> Option<Auth> {
     match o.get("type").and_then(Value::as_str).unwrap_or("") {
         "" | "inherit" => None,
         "noauth" => Some(Auth::None),
-        "bearer" => Some(Auth::Bearer { token: auth_param(o, "bearer", "token") }),
+        "bearer" => Some(Auth::Bearer {
+            token: auth_param(o, "bearer", "token"),
+        }),
         "basic" => Some(Auth::Basic {
             username: auth_param(o, "basic", "username"),
             password: auth_param(o, "basic", "password"),
@@ -349,7 +374,11 @@ fn kv_from(v: &Value) -> Option<KeyValue> {
         Some(e) => e,
         None => !o.get("disabled").and_then(Value::as_bool).unwrap_or(false),
     };
-    Some(KeyValue { enabled, key: text(o.get("key")), value: text(o.get("value")) })
+    Some(KeyValue {
+        enabled,
+        key: text(o.get("key")),
+        value: text(o.get("value")),
+    })
 }
 
 fn kvs(v: Option<&Value>) -> Vec<KeyValue> {
@@ -438,7 +467,11 @@ fn export_url(r: &Request) -> Value {
         .iter()
         .filter(|p| p.enabled && !p.key.is_empty())
         .map(|p| {
-            format!("{}={}", vars::encode_keep_placeholders(&p.key), vars::encode_keep_placeholders(&p.value))
+            format!(
+                "{}={}",
+                vars::encode_keep_placeholders(&p.key),
+                vars::encode_keep_placeholders(&p.value)
+            )
         })
         .collect();
     let mut raw = base.clone();
@@ -468,7 +501,11 @@ fn export_auth(a: &Auth) -> Value {
                 {"key": "password", "value": password, "type": "string"},
             ],
         }),
-        Auth::ApiKey { key, value, in_header } => {
+        Auth::ApiKey {
+            key,
+            value,
+            in_header,
+        } => {
             let location = if *in_header { "header" } else { "query" };
             json!({
                 "type": "apikey",
@@ -678,35 +715,67 @@ mod tests {
     }
 
     fn disabled(key: &str, value: &str) -> KeyValue {
-        KeyValue { enabled: false, key: key.into(), value: value.into() }
+        KeyValue {
+            enabled: false,
+            key: key.into(),
+            value: value.into(),
+        }
     }
 
     #[test]
     fn imports_v21_sample_with_all_features() {
         let c = import_collection(V21_SAMPLE).unwrap();
-        assert_eq!(c.id, Uuid::parse_str("6f1d2c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6").unwrap());
+        assert_eq!(
+            c.id,
+            Uuid::parse_str("6f1d2c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6").unwrap()
+        );
         assert_eq!(c.name, "Shop API");
         assert_eq!(
             c.variables,
-            vec![KeyValue::new("baseUrl", "https://api.example.com"), disabled("legacy", "1")]
+            vec![
+                KeyValue::new("baseUrl", "https://api.example.com"),
+                disabled("legacy", "1")
+            ]
         );
         assert_eq!(c.items.len(), 5);
 
-        let Item::Folder { name, items, .. } = &c.items[0] else { panic!("expected folder") };
+        let Item::Folder { name, items, .. } = &c.items[0] else {
+            panic!("expected folder")
+        };
         assert_eq!(name, "Users");
         assert_eq!(items.len(), 2);
 
         // Folder basic auth is inherited; URL comes from url.raw without its query.
         let list = request_of(&items[0]);
-        assert_eq!(list.id, Uuid::parse_str("aaaaaaaa-0000-4000-8000-000000000001").unwrap());
+        assert_eq!(
+            list.id,
+            Uuid::parse_str("aaaaaaaa-0000-4000-8000-000000000001").unwrap()
+        );
         assert_eq!(list.url, "https://api.example.com/v1/users");
-        assert_eq!(list.params, vec![KeyValue::new("page", "2"), disabled("debug", "1")]);
-        assert_eq!(list.headers, vec![KeyValue::new("Accept", "application/json"), disabled("X-Debug", "1")]);
-        assert_eq!(list.auth, Auth::Basic { username: "admin".into(), password: "s3cret".into() });
+        assert_eq!(
+            list.params,
+            vec![KeyValue::new("page", "2"), disabled("debug", "1")]
+        );
+        assert_eq!(
+            list.headers,
+            vec![
+                KeyValue::new("Accept", "application/json"),
+                disabled("X-Debug", "1")
+            ]
+        );
+        assert_eq!(
+            list.auth,
+            Auth::Basic {
+                username: "admin".into(),
+                password: "s3cret".into()
+            }
+        );
         assert_eq!(list.method, Method::Get);
 
         // Nested folder; explicit noauth overrides the inherited basic auth.
-        let Item::Folder { items: nested, .. } = &items[1] else { panic!("expected nested folder") };
+        let Item::Folder { items: nested, .. } = &items[1] else {
+            panic!("expected nested folder")
+        };
         let del = request_of(&nested[0]);
         assert_eq!(del.method, Method::Delete);
         assert_eq!(del.url, "https://api.example.com/v1/users/7");
@@ -716,10 +785,18 @@ mod tests {
         let create = request_of(&c.items[1]);
         assert_eq!(create.url, "{{baseUrl}}/v1/users");
         assert_eq!(create.params, vec![KeyValue::new("dry", "true")]);
-        assert_eq!(create.auth, Auth::Bearer { token: "{{token}}".into() });
+        assert_eq!(
+            create.auth,
+            Auth::Bearer {
+                token: "{{token}}".into()
+            }
+        );
         assert_eq!(
             create.body,
-            Body::Raw { language: RawLanguage::Xml, text: "<user><name>Ada</name></user>".into() }
+            Body::Raw {
+                language: RawLanguage::Xml,
+                text: "<user><name>Ada</name></user>".into()
+            }
         );
 
         let login = request_of(&c.items[2]);
@@ -730,19 +807,40 @@ mod tests {
         );
         assert_eq!(
             login.auth,
-            Auth::ApiKey { key: "api_key".into(), value: "abc".into(), in_header: false }
+            Auth::ApiKey {
+                key: "api_key".into(),
+                value: "abc".into(),
+                in_header: false
+            }
         );
 
         // File fields are skipped; disabled text fields are kept.
         let upload = request_of(&c.items[3]);
-        assert_eq!(upload.body, Body::FormData(vec![KeyValue::new("title", "Report"), disabled("draft", "yes")]));
-        assert_eq!(upload.auth, Auth::ApiKey { key: "X-Key".into(), value: "k1".into(), in_header: true });
+        assert_eq!(
+            upload.body,
+            Body::FormData(vec![KeyValue::new("title", "Report"), disabled("draft", "yes")])
+        );
+        assert_eq!(
+            upload.auth,
+            Auth::ApiKey {
+                key: "X-Key".into(),
+                value: "k1".into(),
+                in_header: true
+            }
+        );
 
         // GraphQL becomes raw JSON; "inherit" falls back to the collection bearer.
         let gql = request_of(&c.items[4]);
         assert_eq!(gql.method, Method::Post);
-        assert_eq!(gql.auth, Auth::Bearer { token: "{{token}}".into() });
-        let Body::Raw { language, text } = &gql.body else { panic!("graphql should be raw") };
+        assert_eq!(
+            gql.auth,
+            Auth::Bearer {
+                token: "{{token}}".into()
+            }
+        );
+        let Body::Raw { language, text } = &gql.body else {
+            panic!("graphql should be raw")
+        };
         assert_eq!(*language, RawLanguage::Json);
         let parsed: Value = serde_json::from_str(text).unwrap();
         assert_eq!(
@@ -761,18 +859,37 @@ mod tests {
         let login = request_of(&c.items[0]);
         assert_eq!(login.url, "https://legacy.example.com/login");
         assert_eq!(login.params, vec![KeyValue::new("lang", "de")]);
-        assert_eq!(login.headers, vec![KeyValue::new("Content-Type", "application/json")]);
-        assert_eq!(login.auth, Auth::Basic { username: "alice".into(), password: "pw".into() });
+        assert_eq!(
+            login.headers,
+            vec![KeyValue::new("Content-Type", "application/json")]
+        );
+        assert_eq!(
+            login.auth,
+            Auth::Basic {
+                username: "alice".into(),
+                password: "pw".into()
+            }
+        );
         // Raw body without options.raw.language falls back to Text.
         assert_eq!(
             login.body,
-            Body::Raw { language: RawLanguage::Text, text: "{\"user\":\"a\"}".into() }
+            Body::Raw {
+                language: RawLanguage::Text,
+                text: "{\"user\":\"a\"}".into()
+            }
         );
 
         assert_eq!(request_of(&c.items[1]).auth, Auth::Bearer { token: "tok".into() });
 
         let key = request_of(&c.items[2]);
-        assert_eq!(key.auth, Auth::ApiKey { key: "api_key".into(), value: "v".into(), in_header: false });
+        assert_eq!(
+            key.auth,
+            Auth::ApiKey {
+                key: "api_key".into(),
+                value: "v".into(),
+                in_header: false
+            }
+        );
 
         // String-form request: GET, and it inherits the collection-level apikey header.
         let bare = request_of(&c.items[3]);
@@ -781,7 +898,11 @@ mod tests {
         assert_eq!(bare.body, Body::None);
         assert_eq!(
             bare.auth,
-            Auth::ApiKey { key: "X-Token".into(), value: "c0ffee".into(), in_header: true }
+            Auth::ApiKey {
+                key: "X-Token".into(),
+                value: "c0ffee".into(),
+                in_header: true
+            }
         );
     }
 
@@ -815,7 +936,10 @@ mod tests {
             ..Default::default()
         };
         let before = crate::http::build_url(&r).unwrap();
-        let c = Collection { items: vec![Item::Request(r)], ..Collection::new("q") };
+        let c = Collection {
+            items: vec![Item::Request(r)],
+            ..Collection::new("q")
+        };
         let back = import_collection(&export_collection(&c)).unwrap();
         let after = crate::http::build_url(request_of(&back.items[0])).unwrap();
         assert_eq!(after, before);
@@ -833,12 +957,17 @@ mod tests {
               {"name":"inherits root","request":{"method":"GET","url":"z"}}
             ]}"#;
         let c = import_collection(json).unwrap();
-        let Item::Folder { items, .. } = &c.items[0] else { panic!("expected folder") };
+        let Item::Folder { items, .. } = &c.items[0] else {
+            panic!("expected folder")
+        };
         assert_eq!(request_of(&items[0]).auth, Auth::Bearer { token: "f".into() });
         assert_eq!(request_of(&c.items[1]).auth, Auth::None);
         assert_eq!(
             request_of(&c.items[2]).auth,
-            Auth::Basic { username: "root".into(), password: "toor".into() }
+            Auth::Basic {
+                username: "root".into(),
+                password: "toor".into()
+            }
         );
     }
 
@@ -849,8 +978,22 @@ mod tests {
             {"name":"q","request":{"method":"GET","url":"b","auth":{"type":"apikey","apikey":[{"key":"key","value":"K"},{"key":"value","value":"V"},{"key":"in","value":"query"}]}}}
         ]}"#;
         let c = import_collection(json).unwrap();
-        assert_eq!(request_of(&c.items[0]).auth, Auth::ApiKey { key: "K".into(), value: "V".into(), in_header: true });
-        assert_eq!(request_of(&c.items[1]).auth, Auth::ApiKey { key: "K".into(), value: "V".into(), in_header: false });
+        assert_eq!(
+            request_of(&c.items[0]).auth,
+            Auth::ApiKey {
+                key: "K".into(),
+                value: "V".into(),
+                in_header: true
+            }
+        );
+        assert_eq!(
+            request_of(&c.items[1]).auth,
+            Auth::ApiKey {
+                key: "K".into(),
+                value: "V".into(),
+                in_header: false
+            }
+        );
     }
 
     #[test]
@@ -885,7 +1028,10 @@ mod tests {
         let v: Value = serde_json::from_str(&out).expect("export must be valid JSON");
         assert_eq!(v["info"]["schema"], SCHEMA_V21);
         assert_eq!(v["info"]["_postman_id"], "6f1d2c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6");
-        assert_eq!(v["item"][0]["item"][0]["id"], "aaaaaaaa-0000-4000-8000-000000000001");
+        assert_eq!(
+            v["item"][0]["item"][0]["id"],
+            "aaaaaaaa-0000-4000-8000-000000000001"
+        );
         let url = &v["item"][0]["item"][0]["request"]["url"];
         assert_eq!(url["protocol"], "https");
         assert_eq!(url["raw"], "https://api.example.com/v1/users?page=2");
@@ -913,7 +1059,9 @@ mod tests {
             params: vec![KeyValue::new("q", "a"), disabled("skip", "1")],
             headers: vec![KeyValue::new("Accept", "*/*")],
             body: Body::None,
-            auth: Auth::Bearer { token: "{{tok}}".into() },
+            auth: Auth::Bearer {
+                token: "{{tok}}".into(),
+            },
             ..Default::default()
         };
         let put = Request {
@@ -922,8 +1070,14 @@ mod tests {
             url: "https://{{host}}/items/1".into(),
             params: vec![],
             headers: vec![disabled("X-Off", "1")],
-            body: Body::Raw { language: RawLanguage::JavaScript, text: "console.log(1)".into() },
-            auth: Auth::Basic { username: "u".into(), password: "p".into() },
+            body: Body::Raw {
+                language: RawLanguage::JavaScript,
+                text: "console.log(1)".into(),
+            },
+            auth: Auth::Basic {
+                username: "u".into(),
+                password: "p".into(),
+            },
             ..Default::default()
         };
         let form = Request {
@@ -931,7 +1085,11 @@ mod tests {
             method: Method::Post,
             url: "https://x.test/form".into(),
             body: Body::UrlEncoded(vec![KeyValue::new("a", "1"), disabled("b", "2")]),
-            auth: Auth::ApiKey { key: "X-Api".into(), value: "v".into(), in_header: true },
+            auth: Auth::ApiKey {
+                key: "X-Api".into(),
+                value: "v".into(),
+                in_header: true,
+            },
             ..Default::default()
         };
         let multipart = Request {
@@ -939,14 +1097,21 @@ mod tests {
             method: Method::Patch,
             url: "https://x.test/up".into(),
             body: Body::FormData(vec![KeyValue::new("title", "t")]),
-            auth: Auth::ApiKey { key: "api_key".into(), value: "v".into(), in_header: false },
+            auth: Auth::ApiKey {
+                key: "api_key".into(),
+                value: "v".into(),
+                in_header: false,
+            },
             ..Default::default()
         };
         let none = Request {
             name: "Explicit none".into(),
             method: Method::Delete,
             url: "https://x.test/del".into(),
-            body: Body::Raw { language: RawLanguage::Json, text: "{\"a\":1}".into() },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"a\":1}".into(),
+            },
             auth: Auth::None,
             ..Default::default()
         };
@@ -962,21 +1127,30 @@ mod tests {
             method: Method::Options,
             url: "".into(),
             params: vec![KeyValue::new("k", "v")],
-            body: Body::Raw { language: RawLanguage::Html, text: "<p>x</p>".into() },
+            body: Body::Raw {
+                language: RawLanguage::Html,
+                text: "<p>x</p>".into(),
+            },
             ..Default::default()
         };
         let xml = Request {
             name: "Xml".into(),
             method: Method::Post,
             url: "https://x.test/xml".into(),
-            body: Body::Raw { language: RawLanguage::Xml, text: "<a/>".into() },
+            body: Body::Raw {
+                language: RawLanguage::Xml,
+                text: "<a/>".into(),
+            },
             ..Default::default()
         };
         let text_body = Request {
             name: "Text".into(),
             method: Method::Post,
             url: "https://x.test/text".into(),
-            body: Body::Raw { language: RawLanguage::Text, text: "plain".into() },
+            body: Body::Raw {
+                language: RawLanguage::Text,
+                text: "plain".into(),
+            },
             ..Default::default()
         };
 
@@ -988,7 +1162,11 @@ mod tests {
                 name: "Folder".into(),
                 items: vec![
                     Item::Request(form),
-                    Item::Folder { id: Uuid::new_v4(), name: "Empty".into(), items: vec![] },
+                    Item::Folder {
+                        id: Uuid::new_v4(),
+                        name: "Empty".into(),
+                        items: vec![],
+                    },
                 ],
             },
             Item::Request(multipart),
@@ -1011,9 +1189,14 @@ mod tests {
         let c = import_collection(json).unwrap();
         let back = import_collection(&export_collection(&c)).unwrap();
         assert_eq!(back, c);
-        let Body::Raw { language, text } = &request_of(&back.items[0]).body else { panic!("raw") };
+        let Body::Raw { language, text } = &request_of(&back.items[0]).body else {
+            panic!("raw")
+        };
         assert_eq!(*language, RawLanguage::Json);
-        assert_eq!(serde_json::from_str::<Value>(text).unwrap(), json!({"query": "{ a }", "variables": {}}));
+        assert_eq!(
+            serde_json::from_str::<Value>(text).unwrap(),
+            json!({"query": "{ a }", "variables": {}})
+        );
     }
 
     #[test]
@@ -1024,8 +1207,14 @@ mod tests {
             "_postman_variable_scope":"environment"}"#;
         let e = import_environment(json).unwrap();
         assert_eq!(e.name, "Staging");
-        assert_eq!(e.id, Uuid::parse_str("0c0c0c0c-0000-4000-8000-00000000000e").unwrap());
-        assert_eq!(e.variables, vec![KeyValue::new("host", "stg.example.com"), disabled("token", "t")]);
+        assert_eq!(
+            e.id,
+            Uuid::parse_str("0c0c0c0c-0000-4000-8000-00000000000e").unwrap()
+        );
+        assert_eq!(
+            e.variables,
+            vec![KeyValue::new("host", "stg.example.com"), disabled("token", "t")]
+        );
 
         let exported = export_environment(&e);
         let v: Value = serde_json::from_str(&exported).unwrap();
@@ -1057,10 +1246,15 @@ mod regression_tests {
     fn raw_query_is_decoded_once() {
         let json = r#"{"info":{"name":"c"},"item":[{"name":"r","request":{"method":"GET","url":{"raw":"https://x.test/s?q=a%20b&tag=a%26b"}}}]}"#;
         let c = import_collection(json).unwrap();
-        let Item::Request(req) = &c.items[0] else { panic!("expected request") };
+        let Item::Request(req) = &c.items[0] else {
+            panic!("expected request")
+        };
         assert_eq!(req.params[0].value, "a b");
         assert_eq!(req.params[1].value, "a&b");
-        assert_eq!(http::build_url(req).unwrap().as_str(), "https://x.test/s?q=a+b&tag=a%26b");
+        assert_eq!(
+            http::build_url(req).unwrap().as_str(),
+            "https://x.test/s?q=a+b&tag=a%26b"
+        );
     }
 
     #[test]
@@ -1072,13 +1266,26 @@ mod regression_tests {
 
     #[test]
     fn export_raw_encodes_reserved_characters() {
-        let mut req = Request { url: "https://x.test/s".into(), ..Default::default() };
+        let mut req = Request {
+            url: "https://x.test/s".into(),
+            ..Default::default()
+        };
         req.params = vec![KeyValue::new("tag", "a&b"), KeyValue::new("x", "1 2")];
-        let c = Collection { id: Uuid::new_v4(), name: "c".into(), items: vec![Item::Request(req)], variables: vec![] };
+        let c = Collection {
+            id: Uuid::new_v4(),
+            name: "c".into(),
+            items: vec![Item::Request(req)],
+            variables: vec![],
+        };
         let exported: Value = serde_json::from_str(&export_collection(&c)).unwrap();
-        assert_eq!(exported["item"][0]["request"]["url"]["raw"], "https://x.test/s?tag=a%26b&x=1+2");
+        assert_eq!(
+            exported["item"][0]["request"]["url"]["raw"],
+            "https://x.test/s?tag=a%26b&x=1+2"
+        );
         let back = import_collection(&export_collection(&c)).unwrap();
-        let Item::Request(r) = &back.items[0] else { panic!() };
+        let Item::Request(r) = &back.items[0] else {
+            panic!()
+        };
         assert_eq!(r.params[0].value, "a&b");
         assert_eq!(r.params[1].value, "1 2");
     }

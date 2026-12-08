@@ -62,13 +62,21 @@ pub struct KeyValue {
 
 impl KeyValue {
     pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
-        Self { enabled: true, key: key.into(), value: value.into() }
+        Self {
+            enabled: true,
+            key: key.into(),
+            value: value.into(),
+        }
     }
 }
 
 impl Default for KeyValue {
     fn default() -> Self {
-        Self { enabled: true, key: String::new(), value: String::new() }
+        Self {
+            enabled: true,
+            key: String::new(),
+            value: String::new(),
+        }
     }
 }
 
@@ -83,8 +91,13 @@ pub enum RawLanguage {
 }
 
 impl RawLanguage {
-    pub const ALL: [RawLanguage; 5] =
-        [RawLanguage::Json, RawLanguage::Text, RawLanguage::Xml, RawLanguage::Html, RawLanguage::JavaScript];
+    pub const ALL: [RawLanguage; 5] = [
+        RawLanguage::Json,
+        RawLanguage::Text,
+        RawLanguage::Xml,
+        RawLanguage::Html,
+        RawLanguage::JavaScript,
+    ];
 
     pub fn content_type(&self) -> &'static str {
         match self {
@@ -113,7 +126,10 @@ impl std::fmt::Display for RawLanguage {
 pub enum Body {
     #[default]
     None,
-    Raw { language: RawLanguage, text: String },
+    Raw {
+        language: RawLanguage,
+        text: String,
+    },
     /// application/x-www-form-urlencoded
     UrlEncoded(Vec<KeyValue>),
     /// multipart/form-data (text fields only)
@@ -124,10 +140,19 @@ pub enum Body {
 pub enum Auth {
     #[default]
     None,
-    Bearer { token: String },
-    Basic { username: String, password: String },
+    Bearer {
+        token: String,
+    },
+    Basic {
+        username: String,
+        password: String,
+    },
     /// Adds `key: value` either as header or as query param.
-    ApiKey { key: String, value: String, in_header: bool },
+    ApiKey {
+        key: String,
+        value: String,
+        in_header: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -162,7 +187,11 @@ impl Default for Request {
 /// Tree node inside a collection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Item {
-    Folder { id: Uuid, name: String, items: Vec<Item> },
+    Folder {
+        id: Uuid,
+        name: String,
+        items: Vec<Item>,
+    },
     Request(Request),
 }
 
@@ -177,7 +206,12 @@ pub struct Collection {
 
 impl Collection {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { id: Uuid::new_v4(), name: name.into(), items: Vec::new(), variables: Vec::new() }
+        Self {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            items: Vec::new(),
+            variables: Vec::new(),
+        }
     }
 }
 
@@ -190,7 +224,11 @@ pub struct Environment {
 
 impl Environment {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { id: Uuid::new_v4(), name: name.into(), variables: Vec::new() }
+        Self {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            variables: Vec::new(),
+        }
     }
 }
 

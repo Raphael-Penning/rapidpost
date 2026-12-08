@@ -1,5 +1,8 @@
 # RapidPost
 
+[![CI](https://github.com/Raphael-Penning/rapidpost/actions/workflows/ci.yml/badge.svg)](https://github.com/Raphael-Penning/rapidpost/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Raphael-Penning/rapidpost)](https://github.com/Raphael-Penning/rapidpost/releases/latest)
+
 Ein schneller, nativer API-Client in Rust (GUI mit [iced](https://iced.rs)).
 
 Requests bauen und senden, Collections & History, Environments mit `{{variablen}}`,
@@ -17,6 +20,28 @@ Import von Postman-Collections (v2.1) und cURL, Export als cURL und Code-Snippet
 - Import: cURL, Postman Collection v2.0/v2.1, Postman Environment – Export als v2.1
 - Code-Snippets: cURL, HTTP, Python requests, JS fetch, Node axios, Rust reqwest, Go net/http, HTTPie
 - Shortcuts: ⌘↩ Senden, ⌘S Speichern, ⌘T neuer Tab, ⌘W Tab schließen
+
+## Installation
+
+Fertige Builds gibt es unter [Releases](https://github.com/Raphael-Penning/rapidpost/releases/latest):
+
+| Plattform | Datei |
+|---|---|
+| macOS (Apple Silicon + Intel) | `RapidPost-vX.Y.Z-macos-universal.dmg` – App in „Programme“ ziehen |
+| Linux x86_64 | `rapidpost-vX.Y.Z-linux-x86_64.tar.gz` |
+| Windows x86_64 | `RapidPost-vX.Y.Z-windows-x86_64.zip` |
+
+Die Builds sind nicht notarisiert bzw. signiert. Unter macOS beim ersten Start Rechtsklick → „Öffnen“ (oder `xattr -dr com.apple.quarantine /Applications/RapidPost.app`), unter Windows „Weitere Informationen → Trotzdem ausführen“.
+
+Lokal als macOS-App bauen und installieren:
+
+```bash
+scripts/bundle-macos.sh && ditto target/bundle/RapidPost.app /Applications/RapidPost.app
+```
+
+## Release erstellen
+
+Version in `Cargo.toml` erhöhen, mergen, dann `git tag vX.Y.Z && git push origin vX.Y.Z` – der Release-Workflow baut alle Plattformen und veröffentlicht das GitHub-Release.
 
 ## Bauen & starten
 

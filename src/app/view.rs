@@ -25,7 +25,11 @@ impl App {
             self.status_bar(),
         ]
         .height(Fill);
-        let base: Element<'_, Message> = container(body).width(Fill).height(Fill).style(style::app_bg).into();
+        let base: Element<'_, Message> = container(body)
+            .width(Fill)
+            .height(Fill)
+            .style(style::app_bg)
+            .into();
         match &self.dialog {
             Some(dialog) => stack![base, self.dialog_overlay(dialog)].into(),
             None => base,
@@ -34,15 +38,24 @@ impl App {
 
     fn top_bar(&self) -> Element<'_, Message> {
         let choices = self.top_environment_choices();
-        let selected = choices.iter().find(|c| c.id == self.ws.active_environment).cloned();
+        let selected = choices
+            .iter()
+            .find(|c| c.id == self.ws.active_environment)
+            .cloned();
         container(
             row![
                 text("RapidPost").size(20).color(style::accent()),
                 space().width(Fill),
                 text("Environment").size(13).color(style::muted()),
                 pick_list(choices, selected, Message::EnvChosen).width(Length::Fixed(220.0)),
-                button(text("Import").size(13)).on_press(Message::OpenImport).style(button::secondary).padding([6, 12]),
-                button(text("Export").size(13)).on_press(Message::OpenExport).style(button::secondary).padding([6, 12]),
+                button(text("Import").size(13))
+                    .on_press(Message::OpenImport)
+                    .style(button::secondary)
+                    .padding([6, 12]),
+                button(text("Export").size(13))
+                    .on_press(Message::OpenExport)
+                    .style(button::secondary)
+                    .padding([6, 12]),
             ]
             .spacing(10)
             .align_y(CENTER_Y),
@@ -113,7 +126,12 @@ impl App {
             self.collection_rows(collection, &mut rows);
         }
         if rows.is_empty() {
-            rows.push(text("No collections yet. Click New.").size(12).color(style::muted()).into());
+            rows.push(
+                text("No collections yet. Click New.")
+                    .size(12)
+                    .color(style::muted())
+                    .into(),
+            );
         }
         column![toolbar, scrollable(column(rows).spacing(2)).height(Fill)]
             .spacing(8)
@@ -124,8 +142,18 @@ impl App {
     fn collection_rows<'a>(&'a self, collection: &'a Collection, out: &mut Vec<Element<'a, Message>>) {
         let open = !self.collapsed.contains(&collection.id);
         let line = self
-            .tree_row(0, Some(open), collection.id, &collection.name, Message::TreeToggle(collection.id), None)
-            .push(tool_button("vars", Some(Message::OpenVars(VarTarget::Collection(collection.id)))));
+            .tree_row(
+                0,
+                Some(open),
+                collection.id,
+                &collection.name,
+                Message::TreeToggle(collection.id),
+                None,
+            )
+            .push(tool_button(
+                "vars",
+                Some(Message::OpenVars(VarTarget::Collection(collection.id))),
+            ));
         out.push(line.into());
         if open {
             self.item_rows(&collection.items, 1, out);
@@ -135,7 +163,11 @@ impl App {
     fn item_rows<'a>(&'a self, items: &'a [Item], depth: u16, out: &mut Vec<Element<'a, Message>>) {
         for item in items {
             match item {
-                Item::Folder { id, name, items: children } => {
+                Item::Folder {
+                    id,
+                    name,
+                    items: children,
+                } => {
                     let open = !self.collapsed.contains(id);
                     out.push(
                         self.tree_row(depth, Some(open), *id, name, Message::TreeToggle(*id), None)
@@ -147,8 +179,15 @@ impl App {
                 }
                 Item::Request(req) => {
                     out.push(
-                        self.tree_row(depth, None, req.id, &req.name, Message::TreeOpen(req.id), Some(req.method))
-                            .into(),
+                        self.tree_row(
+                            depth,
+                            None,
+                            req.id,
+                            &req.name,
+                            Message::TreeOpen(req.id),
+                            Some(req.method),
+                        )
+                        .into(),
                     );
                 }
             }
@@ -211,7 +250,9 @@ impl App {
 
     fn history_panel(&self) -> Element<'_, Message> {
         let header = row![
-            text(format!("{} entries", self.ws.history.len())).size(12).color(style::muted()),
+            text(format!("{} entries", self.ws.history.len()))
+                .size(12)
+                .color(style::muted()),
             space().width(Fill),
             tool_button("Clear", Some(Message::HistoryClear)),
         ]
@@ -240,7 +281,10 @@ impl App {
                     .padding([4, 6]),
             );
         }
-        column![header, scrollable(list).height(Fill)].spacing(8).height(Fill).into()
+        column![header, scrollable(list).height(Fill)]
+            .spacing(8)
+            .height(Fill)
+            .into()
     }
 
     fn environments_panel(&self) -> Element<'_, Message> {
@@ -251,7 +295,11 @@ impl App {
                 tool_button("Delete", self.env_selected.map(Message::DeleteNode)),
             ]
             .spacing(4),
-            row![tool_button("Globals", Some(Message::OpenVars(VarTarget::Globals)))].spacing(4),
+            row![tool_button(
+                "Globals",
+                Some(Message::OpenVars(VarTarget::Globals))
+            )]
+            .spacing(4),
         ]
         .spacing(4);
         let mut list = column![].spacing(2);
@@ -269,9 +317,16 @@ impl App {
             list = list.push(label);
         }
         if self.ws.environments.is_empty() {
-            list = list.push(text("No environments yet. Click New.").size(12).color(style::muted()));
+            list = list.push(
+                text("No environments yet. Click New.")
+                    .size(12)
+                    .color(style::muted()),
+            );
         }
-        column![toolbar, scrollable(list).height(Fill)].spacing(8).height(Fill).into()
+        column![toolbar, scrollable(list).height(Fill)]
+            .spacing(8)
+            .height(Fill)
+            .into()
     }
 
     // -----------------------------------------------------------------------
@@ -302,7 +357,12 @@ impl App {
                     .padding([4, 8]),
             );
         }
-        bar = bar.push(button(text("+").size(13)).on_press(Message::NewTab).style(button::text).padding([2, 8]));
+        bar = bar.push(
+            button(text("+").size(13))
+                .on_press(Message::NewTab)
+                .style(button::text)
+                .padding([2, 8]),
+        );
         container(
             scrollable(bar).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::default())),
         )
@@ -322,8 +382,14 @@ impl App {
                 .padding(8)
                 .width(Fill),
             send_controls(tab),
-            button(text("Save").size(13)).on_press(Message::Save).style(button::secondary).padding(8),
-            button(text("Code").size(13)).on_press(Message::OpenCode).style(button::secondary).padding(8),
+            button(text("Save").size(13))
+                .on_press(Message::Save)
+                .style(button::secondary)
+                .padding(8),
+            button(text("Code").size(13))
+                .on_press(Message::OpenCode)
+                .style(button::secondary)
+                .padding(8),
         ]
         .spacing(8)
         .align_y(CENTER_Y);
@@ -359,7 +425,10 @@ impl App {
 
         column![
             container(top).width(Fill).height(Length::FillPortion(1)),
-            container(response_panel(tab)).width(Fill).height(Length::FillPortion(1)).padding([0, 12]),
+            container(response_panel(tab))
+                .width(Fill)
+                .height(Length::FillPortion(1))
+                .padding([0, 12]),
         ]
         .height(Fill)
         .into()
@@ -388,7 +457,10 @@ impl App {
     fn dialog_overlay<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
         let card: Element<'a, Message> = match dialog {
             Dialog::Import { text: editor, error } => import_card(editor, error.as_deref()),
-            Dialog::Export { collection, environment } => self.export_card(collection.as_ref(), environment.as_ref()),
+            Dialog::Export {
+                collection,
+                environment,
+            } => self.export_card(collection.as_ref(), environment.as_ref()),
             Dialog::Save { choice } => self.save_card(choice.as_ref()),
             Dialog::Code { lang, content, .. } => code_card(*lang, content),
         };
@@ -450,8 +522,14 @@ impl App {
             pick_list(options, choice.cloned(), Message::SavePick).width(Fill),
             row![
                 space().width(Fill),
-                button(text("Cancel").size(13)).on_press(Message::CloseDialog).style(button::secondary).padding(8),
-                button(text("Save").size(13)).on_press(Message::SaveConfirm).style(button::primary).padding(8),
+                button(text("Cancel").size(13))
+                    .on_press(Message::CloseDialog)
+                    .style(button::secondary)
+                    .padding(8),
+                button(text("Save").size(13))
+                    .on_press(Message::SaveConfirm)
+                    .style(button::primary)
+                    .padding(8),
             ]
             .spacing(8),
         ]
@@ -484,13 +562,20 @@ fn send_controls(tab: &Tab) -> Element<'_, Message> {
     if tab.sending {
         row![
             text("Sending…").size(13).color(style::muted()),
-            button(text("Cancel").size(13)).on_press(Message::Cancel).style(button::danger).padding(8),
+            button(text("Cancel").size(13))
+                .on_press(Message::Cancel)
+                .style(button::danger)
+                .padding(8),
         ]
         .spacing(8)
         .align_y(CENTER_Y)
         .into()
     } else {
-        button(text("Send").size(13)).on_press(Message::Send).style(button::primary).padding(8).into()
+        button(text("Send").size(13))
+            .on_press(Message::Send)
+            .style(button::primary)
+            .padding(8)
+            .into()
     }
 }
 
@@ -498,8 +583,14 @@ fn send_controls(tab: &Tab) -> Element<'_, Message> {
 fn kv_grid(kind: GridKind, rows: &[KeyValue]) -> Element<'_, Message> {
     let mut list: Column<'_, Message> = column![row![
         space().width(Length::Fixed(18.0)),
-        text("Key").size(11).color(style::muted()).width(Length::FillPortion(1)),
-        text("Value").size(11).color(style::muted()).width(Length::FillPortion(2)),
+        text("Key")
+            .size(11)
+            .color(style::muted())
+            .width(Length::FillPortion(1)),
+        text("Value")
+            .size(11)
+            .color(style::muted())
+            .width(Length::FillPortion(2)),
         space().width(Length::Fixed(34.0)),
     ]
     .spacing(6)]
@@ -571,7 +662,10 @@ fn auth_panel(tab: &Tab) -> Element<'_, Message> {
         );
     }
     let fields: Element<'_, Message> = match &tab.req.auth {
-        Auth::None => text("This request does not use authorization.").size(13).color(style::muted()).into(),
+        Auth::None => text("This request does not use authorization.")
+            .size(13)
+            .color(style::muted())
+            .into(),
         Auth::Bearer { token } => auth_field("Token", token, AuthField::Token, true),
         Auth::Basic { username, password } => column![
             auth_field("Username", username, AuthField::Username, false),
@@ -579,7 +673,11 @@ fn auth_panel(tab: &Tab) -> Element<'_, Message> {
         ]
         .spacing(8)
         .into(),
-        Auth::ApiKey { key, value, in_header } => {
+        Auth::ApiKey {
+            key,
+            value,
+            in_header,
+        } => {
             let placement = row![
                 text("Add to").size(13).width(Length::Fixed(120.0)),
                 button(text("Header").size(12))
@@ -617,7 +715,10 @@ fn body_panel(tab: &Tab) -> Element<'_, Message> {
         );
     }
     let content: Element<'_, Message> = match &tab.req.body {
-        Body::None => text("This request has no body.").size(13).color(style::muted()).into(),
+        Body::None => text("This request has no body.")
+            .size(13)
+            .color(style::muted())
+            .into(),
         Body::Raw { language, .. } => column![
             pick_list(RawLanguage::ALL, Some(*language), Message::RawLanguage).width(Length::Fixed(160.0)),
             text_editor(&tab.body)
@@ -633,12 +734,19 @@ fn body_panel(tab: &Tab) -> Element<'_, Message> {
         Body::UrlEncoded(rows) => kv_grid(GridKind::UrlEncoded, rows),
         Body::FormData(rows) => kv_grid(GridKind::FormData, rows),
     };
-    column![kinds, content].spacing(12).padding(12).width(Fill).height(Fill).into()
+    column![kinds, content]
+        .spacing(12)
+        .padding(12)
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 fn response_panel(tab: &Tab) -> Element<'_, Message> {
     let body: Element<'_, Message> = if tab.sending {
-        container(text("Sending request…").size(14).color(style::muted())).padding(16).into()
+        container(text("Sending request…").size(14).color(style::muted()))
+            .padding(16)
+            .into()
     } else if let Some(error) = &tab.error {
         column![
             text("Request failed").size(16).color(style::danger()),
@@ -653,7 +761,10 @@ fn response_panel(tab: &Tab) -> Element<'_, Message> {
     } else if let Some(resp) = &tab.response {
         response_view(tab, resp)
     } else {
-        text("Send a request to see the response here.").size(13).color(style::muted()).into()
+        text("Send a request to see the response here.")
+            .size(13)
+            .color(style::muted())
+            .into()
     };
     container(body)
         .width(Fill)
@@ -666,13 +777,17 @@ fn response_panel(tab: &Tab) -> Element<'_, Message> {
 fn response_view<'a>(tab: &'a Tab, resp: &'a Response) -> Element<'a, Message> {
     let status_color = style::status_color(resp.status);
     let pill = container(
-        text(format!("{} {}", resp.status, resp.status_text)).size(13).color(Color::WHITE),
+        text(format!("{} {}", resp.status, resp.status_text))
+            .size(13)
+            .color(Color::WHITE),
     )
     .padding([3, 10])
     .style(style::pill(status_color));
     let meta = row![
         pill,
-        text(format!("{} ms", resp.elapsed_ms)).size(12).color(style::muted()),
+        text(format!("{} ms", resp.elapsed_ms))
+            .size(12)
+            .color(style::muted()),
         text(human_size(resp.size_bytes())).size(12).color(style::muted()),
         space().width(Fill),
         button(text("Copy body").size(11))
@@ -723,7 +838,10 @@ fn response_view<'a>(tab: &'a Tab, resp: &'a Response) -> Element<'a, Message> {
             for (name, value) in &resp.headers {
                 table = table.push(
                     row![
-                        text(name.as_str()).size(12).color(style::accent()).width(Length::FillPortion(1)),
+                        text(name.as_str())
+                            .size(12)
+                            .color(style::accent())
+                            .width(Length::FillPortion(1)),
                         text(value.as_str()).size(12).width(Length::FillPortion(2)),
                     ]
                     .spacing(8),
@@ -733,7 +851,11 @@ fn response_view<'a>(tab: &'a Tab, resp: &'a Response) -> Element<'a, Message> {
         }
     };
 
-    column![meta, tabs, content].spacing(8).padding(4).height(Fill).into()
+    column![meta, tabs, content]
+        .spacing(8)
+        .padding(4)
+        .height(Fill)
+        .into()
 }
 
 fn card<'a>(content: Column<'a, Message>) -> Element<'a, Message> {
@@ -768,8 +890,14 @@ fn import_card<'a>(editor: &'a text_editor::Content, error: Option<&'a str>) -> 
                 .style(button::secondary)
                 .padding(8),
             space().width(Fill),
-            button(text("Close").size(13)).on_press(Message::CloseDialog).style(button::secondary).padding(8),
-            button(text("Import").size(13)).on_press(Message::ImportSubmit).style(button::primary).padding(8),
+            button(text("Close").size(13))
+                .on_press(Message::CloseDialog)
+                .style(button::secondary)
+                .padding(8),
+            button(text("Import").size(13))
+                .on_press(Message::ImportSubmit)
+                .style(button::primary)
+                .padding(8),
         ]
         .spacing(8)
         .align_y(CENTER_Y),
@@ -785,16 +913,24 @@ fn code_card<'a>(lang: Language, content: &'a text_editor::Content) -> Element<'
             pick_list(Language::ALL, Some(lang), Message::CodeLang).width(Length::Fixed(240.0)),
         ]
         .align_y(CENTER_Y),
-        text("Generated from the request with variables resolved.").size(12).color(style::muted()),
+        text("Generated from the request with variables resolved.")
+            .size(12)
+            .color(style::muted()),
         text_editor(content)
             .on_action(Message::CodeEdit)
             .font(Font::MONOSPACE)
             .height(Length::Fixed(360.0))
             .padding(8),
         row![
-            button(text("Copy").size(13)).on_press(Message::CopyCode).style(button::primary).padding(8),
+            button(text("Copy").size(13))
+                .on_press(Message::CopyCode)
+                .style(button::primary)
+                .padding(8),
             space().width(Fill),
-            button(text("Close").size(13)).on_press(Message::CloseDialog).style(button::secondary).padding(8),
+            button(text("Close").size(13))
+                .on_press(Message::CloseDialog)
+                .style(button::secondary)
+                .padding(8),
         ]
         .spacing(8),
     ]
