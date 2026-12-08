@@ -1,0 +1,106 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-universal
+            os: macos-latest
+          - name: linux-x86_64
+            os: ubuntu-latest
+          - name: windows-x86_64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.name }}
+
+      - name: Verify tag matches Cargo.toml version
+        shell: bash
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [[ "v$v" == "$TAG" ]] || { echo "Tag $TAG != Cargo.toml version $v"; exit 1; }
+
+      - name: Build macOS app
+        if: runner.os == 'macOS'
+        run: |
+          scripts/bundle-macos.sh --universal dist
+          cd dist
+          ditto -c -k --keepParent RapidPost.app "RapidPost-$TAG-macos-universal.zip"
+          mkdir dmg && cp -R RapidPost.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname RapidPost -srcfolder dmg -ov -format UDZO "RapidPost-$TAG-macos-universal.dmg"
+
+      - name: Build Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libfontconfig1-dev libdbus-1-dev
+          cargo build --release --locked
+          mkdir -p dist/rapidpost-$TAG-linux-x86_64
+          cp target/release/rapidpost README.md LICENSE assets/icon.png dist/rapidpost-$TAG-linux-x86_64/
+          tar -C dist -czf dist/rapidpost-$TAG-linux-x86_64.tar.gz rapidpost-$TAG-linux-x86_64
+
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release --locked
+          $d = "dist/RapidPost-$env:TAG-windows-x86_64"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item target/release/rapidpost.exe "$d/RapidPost.exe"
+          Copy-Item README.md, LICENSE $d
+          Compress-Archive -Path $d -DestinationPath "$d.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Checksums
+        run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" artifacts/* \
+            --repo "${{ github.repository }}" \
+            --title "RapidPost $TAG" \
+            --generate-notes || \
+          gh release upload "$TAG" artifacts/* --repo "${{ github.repository }}" --clobber

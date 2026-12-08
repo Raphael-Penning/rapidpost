@@ -79,7 +79,11 @@ impl App {
             }
             Message::NewFolder => {
                 let id = Uuid::new_v4();
-                let folder = Item::Folder { id, name: "New Folder".into(), items: Vec::new() };
+                let folder = Item::Folder {
+                    id,
+                    name: "New Folder".into(),
+                    items: Vec::new(),
+                };
                 insert_item(&mut self.ws, self.selected, folder);
                 self.selected = Some(id);
                 self.rename = Some((id, "New Folder".into()));
@@ -149,7 +153,10 @@ impl App {
                 self.ws_dirty = true;
             }
             Message::OpenImport => {
-                self.dialog = Some(Dialog::Import { text: text_editor::Content::new(), error: None });
+                self.dialog = Some(Dialog::Import {
+                    text: text_editor::Content::new(),
+                    error: None,
+                });
             }
             Message::OpenExport => {
                 self.dialog = Some(Dialog::Export {
@@ -400,7 +407,11 @@ impl App {
     fn set_code_lang(&mut self, lang: Language) {
         let snippet = self.snippet(lang);
         let content = text_editor::Content::with_text(&snippet);
-        self.dialog = Some(Dialog::Code { lang, snippet, content });
+        self.dialog = Some(Dialog::Code {
+            lang,
+            snippet,
+            content,
+        });
     }
 
     fn import_text(&mut self, text: &str) -> Result<String, String> {
@@ -408,7 +419,10 @@ impl App {
         if trimmed.is_empty() {
             return Err("Paste a cURL command or a Postman JSON document first.".into());
         }
-        if trimmed.get(..4).is_some_and(|head| head.eq_ignore_ascii_case("curl")) {
+        if trimmed
+            .get(..4)
+            .is_some_and(|head| head.eq_ignore_ascii_case("curl"))
+        {
             let req = curl::parse_curl(trimmed)?;
             self.open_tab(req, None);
             return Ok("Opened the cURL request in a new tab".into());
@@ -451,7 +465,11 @@ impl App {
     }
 
     fn export_collection(&self) -> Task<Message> {
-        let Some(Dialog::Export { collection: Some(choice), .. }) = &self.dialog else {
+        let Some(Dialog::Export {
+            collection: Some(choice),
+            ..
+        }) = &self.dialog
+        else {
             return Task::none();
         };
         let Some(id) = choice.id else {
@@ -466,7 +484,11 @@ impl App {
     }
 
     fn export_environment(&self) -> Task<Message> {
-        let Some(Dialog::Export { environment: Some(choice), .. }) = &self.dialog else {
+        let Some(Dialog::Export {
+            environment: Some(choice),
+            ..
+        }) = &self.dialog
+        else {
             return Task::none();
         };
         let Some(id) = choice.id else {
@@ -484,7 +506,13 @@ impl App {
 fn safe_file_stem(name: &str) -> String {
     let stem: String = name
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if stem.trim().is_empty() {
         "export".into()
@@ -514,7 +542,10 @@ async fn save_export(name: String, contents: String) -> Result<Option<String>, S
     else {
         return Ok(None);
     };
-    handle.write(contents.as_bytes()).await.map_err(|e| e.to_string())?;
+    handle
+        .write(contents.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(Some(handle.file_name()))
 }
 
@@ -527,7 +558,10 @@ mod tests {
         let mut env = Environment::new("dev");
         let id = env.id;
         env.variables.clear();
-        let ws = Workspace { environments: vec![env], ..Workspace::default() };
+        let ws = Workspace {
+            environments: vec![env],
+            ..Workspace::default()
+        };
         (App::new(ws), id)
     }
 
@@ -537,13 +571,17 @@ mod tests {
     #[ignore]
     fn typed_url_with_env_var_is_sent_once() {
         let (mut app, env) = app_with_env();
-        app.ws.environments[0].variables.push(rapidpost::model::KeyValue::new("bv", "x y"));
+        app.ws.environments[0]
+            .variables
+            .push(rapidpost::model::KeyValue::new("bv", "x y"));
         app.ws.active_environment = Some(env);
         let _ = app.handle(Message::UrlChanged("https://httpbin.org/get?a=1&b={{bv}}".into()));
         let tab = &app.tabs[app.active_index()];
         let resolved = app.resolve_for(&tab.req, tab.origin);
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let resp = rt.block_on(rapidpost::http::send(resolved)).expect("request failed");
+        let resp = rt
+            .block_on(rapidpost::http::send(resolved))
+            .expect("request failed");
         assert_eq!(resp.status, 200);
         let v: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
         assert_eq!(v["args"], serde_json::json!({"a": "1", "b": "x y"}), "{v}");

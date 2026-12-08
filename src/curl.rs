@@ -14,7 +14,11 @@ pub fn parse_curl(cmd: &str) -> Result<Request, String> {
     let normalized = normalize(cmd);
     let args = shell_words::split(&normalized).map_err(|e| format!("Could not parse command: {e}"))?;
     let first = args.first().ok_or("Empty command")?;
-    let program = first.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    let program = first
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if program != "curl" && program != "curl.exe" {
         return Err("Command does not start with curl".into());
     }
@@ -43,7 +47,10 @@ pub fn parse_curl(cmd: &str) -> Result<Request, String> {
                 let value = match inline {
                     Some(v) => v,
                     None => {
-                        let v = args.get(i).cloned().ok_or_else(|| format!("--{name} needs a value"))?;
+                        let v = args
+                            .get(i)
+                            .cloned()
+                            .ok_or_else(|| format!("--{name} needs a value"))?;
                         i += 1;
                         v
                     }
@@ -62,7 +69,10 @@ pub fn parse_curl(cmd: &str) -> Result<Request, String> {
                 if takes_value(long) {
                     let rest: String = chars[j..].iter().collect();
                     let value = if rest.is_empty() {
-                        let v = args.get(i).cloned().ok_or_else(|| format!("-{c} needs a value"))?;
+                        let v = args
+                            .get(i)
+                            .cloned()
+                            .ok_or_else(|| format!("-{c} needs a value"))?;
                         i += 1;
                         v
                     } else {
@@ -84,7 +94,11 @@ pub fn to_curl(req: &Request) -> String {
         Ok(u) => u.to_string(),
         Err(_) => req.url.clone(),
     };
-    let mut lines = vec![format!("curl --location --request {} {}", req.method.as_str(), sh_quote(&url))];
+    let mut lines = vec![format!(
+        "curl --location --request {} {}",
+        req.method.as_str(),
+        sh_quote(&url)
+    )];
     for (k, v) in http::effective_headers(req) {
         lines.push(format!("--header {}", sh_quote(&format!("{k}: {v}"))));
     }
@@ -100,7 +114,11 @@ pub fn to_curl(req: &Request) -> String {
         Body::FormData(kvs) => {
             for (k, v) in enabled_pairs(kvs) {
                 // curl treats a leading @ or < as a file reference; --form-string keeps it literal.
-                let flag = if v.starts_with('@') || v.starts_with('<') { "--form-string" } else { "--form" };
+                let flag = if v.starts_with('@') || v.starts_with('<') {
+                    "--form-string"
+                } else {
+                    "--form"
+                };
                 lines.push(format!("{flag} {}", sh_quote(&format!("{k}={v}"))));
             }
         }
@@ -118,7 +136,10 @@ pub(crate) fn sh_quote(s: &str) -> String {
 }
 
 pub(crate) fn enabled_pairs(kvs: &[KeyValue]) -> Vec<(&str, &str)> {
-    kvs.iter().filter(|kv| kv.enabled).map(|kv| (kv.key.as_str(), kv.value.as_str())).collect()
+    kvs.iter()
+        .filter(|kv| kv.enabled)
+        .map(|kv| (kv.key.as_str(), kv.value.as_str()))
+        .collect()
 }
 
 /// `application/x-www-form-urlencoded` serialization of key/value pairs.
@@ -140,7 +161,11 @@ fn normalize(cmd: &str) -> String {
         text = rest.trim_start();
     }
     let cmd_mode = is_cmd_mode(text);
-    let chars: Vec<char> = if cmd_mode { unescape_cmd(text) } else { text.chars().collect() };
+    let chars: Vec<char> = if cmd_mode {
+        unescape_cmd(text)
+    } else {
+        text.chars().collect()
+    };
     bash_pass(&chars)
 }
 
@@ -149,7 +174,11 @@ fn normalize(cmd: &str) -> String {
 /// `"` or a line break appears outside bash single quotes. Quoted bodies such as `'a^"b'`
 /// therefore never switch the whole command to cmd mode.
 fn is_cmd_mode(text: &str) -> bool {
-    if text.split_whitespace().nth(1).is_some_and(|arg| arg.starts_with("^\"")) {
+    if text
+        .split_whitespace()
+        .nth(1)
+        .is_some_and(|arg| arg.starts_with("^\""))
+    {
         return true;
     }
     let chars: Vec<char> = text.chars().collect();
@@ -564,7 +593,9 @@ impl State {
             "referer" => self.headers.push(KeyValue::new("Referer", v)),
             "user-agent" => self.headers.push(KeyValue::new("User-Agent", v)),
             "cookie" => self.cookies.push(v),
-            "oauth2-bearer" => self.headers.push(KeyValue::new("Authorization", format!("Bearer {v}"))),
+            "oauth2-bearer" => self
+                .headers
+                .push(KeyValue::new("Authorization", format!("Bearer {v}"))),
             "data" | "data-ascii" | "data-binary" | "data-raw" => self.data.push(v),
             "json" => {
                 self.json = true;
@@ -621,24 +652,35 @@ impl State {
         let mut auth = Auth::None;
         if let Some((username, password)) = self.user.clone() {
             auth = Auth::Basic { username, password };
-        } else if let Some(idx) = headers.iter().position(|h| h.key.eq_ignore_ascii_case("authorization")) {
+        } else if let Some(idx) = headers
+            .iter()
+            .position(|h| h.key.eq_ignore_ascii_case("authorization"))
+        {
             let value = headers[idx].value.trim().to_string();
             if let Some(token) = strip_prefix_ci(&value, "bearer ") {
-                auth = Auth::Bearer { token: token.trim().to_string() };
+                auth = Auth::Bearer {
+                    token: token.trim().to_string(),
+                };
                 headers.remove(idx);
-            } else if let Some(creds) = strip_prefix_ci(&value, "basic ").and_then(|e| decode_basic(e.trim())) {
-                auth = Auth::Basic { username: creds.0, password: creds.1 };
+            } else if let Some(creds) = strip_prefix_ci(&value, "basic ").and_then(|e| decode_basic(e.trim()))
+            {
+                auth = Auth::Basic {
+                    username: creds.0,
+                    password: creds.1,
+                };
                 headers.remove(idx);
             }
         }
 
         let has_form = !self.form.is_empty();
-        let mut data_text = if self.data.is_empty() { None } else { Some(self.data.join("&")) };
+        let mut data_text = if self.data.is_empty() {
+            None
+        } else {
+            Some(self.data.join("&"))
+        };
         if self.get {
             if let Some(d) = data_text.take() {
-                params.extend(
-                    form_urlencoded::parse(d.as_bytes()).map(|(k, v)| KeyValue::new(k, v)),
-                );
+                params.extend(form_urlencoded::parse(d.as_bytes()).map(|(k, v)| KeyValue::new(k, v)));
             }
         }
 
@@ -693,7 +735,11 @@ fn pick_url(positional: &[String]) -> Option<String> {
     positional
         .iter()
         .find(|p| p.contains("://"))
-        .or_else(|| positional.iter().find(|p| p.starts_with("{{") || p.contains('.') || p.contains('/')))
+        .or_else(|| {
+            positional
+                .iter()
+                .find(|p| p.starts_with("{{") || p.contains('.') || p.contains('/'))
+        })
         .or_else(|| positional.first())
         .cloned()
 }
@@ -746,10 +792,15 @@ fn classify_body(text: &str, ct: Option<&str>, url_encoded: bool) -> Body {
     let kv_valid = !text.is_empty() && text.split('&').all(|s| s.contains('='));
     let form = |t: &str| {
         Body::UrlEncoded(
-            form_urlencoded::parse(t.as_bytes()).map(|(k, v)| KeyValue::new(k, v)).collect(),
+            form_urlencoded::parse(t.as_bytes())
+                .map(|(k, v)| KeyValue::new(k, v))
+                .collect(),
         )
     };
-    let raw = |language: RawLanguage| Body::Raw { language, text: text.to_string() };
+    let raw = |language: RawLanguage| Body::Raw {
+        language,
+        text: text.to_string(),
+    };
     match ct {
         Some(c) if c.contains("json") => raw(RawLanguage::Json),
         Some(c) if c.contains("xml") => raw(RawLanguage::Xml),
@@ -785,7 +836,10 @@ fn add_header_if_missing(headers: &mut Vec<KeyValue>, name: &str, value: &str) {
 }
 
 fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    if s.len() >= prefix.len() && s.is_char_boundary(prefix.len()) && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+    if s.len() >= prefix.len()
+        && s.is_char_boundary(prefix.len())
+        && s[..prefix.len()].eq_ignore_ascii_case(prefix)
+    {
         Some(&s[prefix.len()..])
     } else {
         None
@@ -811,10 +865,16 @@ mod tests {
     /// Compares what would actually be sent: method, URL, effective headers, body, auth.
     fn assert_same_wire(a: &Request, b: &Request) {
         assert_eq!(a.method, b.method, "method");
-        assert_eq!(http::build_url(a).unwrap().as_str(), http::build_url(b).unwrap().as_str(), "url");
+        assert_eq!(
+            http::build_url(a).unwrap().as_str(),
+            http::build_url(b).unwrap().as_str(),
+            "url"
+        );
         let norm = |r: &Request| {
-            let mut h: Vec<(String, String)> =
-                http::effective_headers(r).into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).collect();
+            let mut h: Vec<(String, String)> = http::effective_headers(r)
+                .into_iter()
+                .map(|(k, v)| (k.to_ascii_lowercase(), v))
+                .collect();
             h.sort();
             h
         };
@@ -824,7 +884,11 @@ mod tests {
     }
 
     fn req(method: Method, url: &str) -> Request {
-        Request { method, url: url.into(), ..Default::default() }
+        Request {
+            method,
+            url: url.into(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -832,7 +896,10 @@ mod tests {
         let r = parse_curl("curl 'https://example.com/api/items?page=2&q=a%20b'").unwrap();
         assert_eq!(r.method, Method::Get);
         assert_eq!(r.url, "https://example.com/api/items");
-        assert_eq!(r.params, vec![KeyValue::new("page", "2"), KeyValue::new("q", "a b")]);
+        assert_eq!(
+            r.params,
+            vec![KeyValue::new("page", "2"), KeyValue::new("q", "a b")]
+        );
         assert_eq!(r.name, "GET /api/items");
         assert_eq!(r.body, Body::None);
     }
@@ -845,7 +912,10 @@ mod tests {
         assert_eq!(r.name, "POST /people");
         assert_eq!(
             r.body,
-            Body::Raw { language: RawLanguage::Json, text: "{\"name\":\"O'Brien\",\"tab\":\"a\tb\"}".into() }
+            Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"name\":\"O'Brien\",\"tab\":\"a\tb\"}".into()
+            }
         );
         // derived Content-Type is redundant with the body and was removed
         assert_eq!(r.headers, vec![KeyValue::new("accept", "application/json")]);
@@ -867,7 +937,10 @@ mod tests {
         assert_eq!(r.method, Method::Post);
         assert_eq!(
             r.body,
-            Body::Raw { language: RawLanguage::Json, text: "{\"name\":\"O'Brien\"}".into() }
+            Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"name\":\"O'Brien\"}".into()
+            }
         );
     }
 
@@ -878,31 +951,54 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.method, Method::Put);
-        assert_eq!(r.auth, Auth::Bearer { token: "tok123".into() });
+        assert_eq!(
+            r.auth,
+            Auth::Bearer {
+                token: "tok123".into()
+            }
+        );
         assert_eq!(r.headers, vec![KeyValue::new("X-Trace", "1")]);
     }
 
     #[test]
     fn basic_auth_from_user_flag_and_header() {
         let r = parse_curl("curl -u 'alice:p:ss' https://x.test/").unwrap();
-        assert_eq!(r.auth, Auth::Basic { username: "alice".into(), password: "p:ss".into() });
+        assert_eq!(
+            r.auth,
+            Auth::Basic {
+                username: "alice".into(),
+                password: "p:ss".into()
+            }
+        );
         let r = parse_curl("curl https://x.test/ -H 'Authorization: Basic dTpw'").unwrap();
-        assert_eq!(r.auth, Auth::Basic { username: "u".into(), password: "p".into() });
+        assert_eq!(
+            r.auth,
+            Auth::Basic {
+                username: "u".into(),
+                password: "p".into()
+            }
+        );
         assert!(r.headers.is_empty());
     }
 
     #[test]
     fn get_flag_moves_data_to_query() {
-        let r = parse_curl("curl -G https://x.test/search -d 'q=rust lang' --data-urlencode 'tag=a&b'").unwrap();
+        let r =
+            parse_curl("curl -G https://x.test/search -d 'q=rust lang' --data-urlencode 'tag=a&b'").unwrap();
         assert_eq!(r.method, Method::Get);
         assert_eq!(r.body, Body::None);
-        assert_eq!(r.params, vec![KeyValue::new("q", "rust lang"), KeyValue::new("tag", "a&b")]);
+        assert_eq!(
+            r.params,
+            vec![KeyValue::new("q", "rust lang"), KeyValue::new("tag", "a&b")]
+        );
     }
 
     #[test]
     fn head_flag_and_ignored_flags_with_values_before_url() {
-        let r = parse_curl("curl -o out.txt -m 10 --connect-timeout 5 -I https://x.test/health -w '%{http_code}'")
-            .unwrap();
+        let r = parse_curl(
+            "curl -o out.txt -m 10 --connect-timeout 5 -I https://x.test/health -w '%{http_code}'",
+        )
+        .unwrap();
         assert_eq!(r.method, Method::Head);
         assert_eq!(r.url, "https://x.test/health");
         assert!(r.headers.is_empty());
@@ -924,8 +1020,10 @@ mod tests {
 
     #[test]
     fn form_fields_keep_file_references_literal() {
-        let r = parse_curl("curl -F 'title=Hello World' -F 'upload=@/tmp/a.png;type=image/png' https://x.test/up")
-            .unwrap();
+        let r = parse_curl(
+            "curl -F 'title=Hello World' -F 'upload=@/tmp/a.png;type=image/png' https://x.test/up",
+        )
+        .unwrap();
         assert_eq!(r.method, Method::Post);
         assert_eq!(
             r.body,
@@ -938,10 +1036,9 @@ mod tests {
 
     #[test]
     fn cookie_user_agent_referer() {
-        let r = parse_curl(
-            "curl https://x.test -b 'a=1' --cookie 'b=2' -A 'Mozilla/5.0' -e https://ref.test/",
-        )
-        .unwrap();
+        let r =
+            parse_curl("curl https://x.test -b 'a=1' --cookie 'b=2' -A 'Mozilla/5.0' -e https://ref.test/")
+                .unwrap();
         assert_eq!(
             r.headers,
             vec![
@@ -955,11 +1052,29 @@ mod tests {
     #[test]
     fn json_body_detected_without_content_type_and_text_otherwise() {
         let r = parse_curl("curl https://x.test -d '{\"a\": [1,2]}'").unwrap();
-        assert_eq!(r.body, Body::Raw { language: RawLanguage::Json, text: "{\"a\": [1,2]}".into() });
+        assert_eq!(
+            r.body,
+            Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"a\": [1,2]}".into()
+            }
+        );
         let r = parse_curl("curl https://x.test -d '123'").unwrap();
-        assert_eq!(r.body, Body::Raw { language: RawLanguage::Text, text: "123".into() });
+        assert_eq!(
+            r.body,
+            Body::Raw {
+                language: RawLanguage::Text,
+                text: "123".into()
+            }
+        );
         let r = parse_curl("curl https://x.test -d 'hello there' -H 'Content-Type: text/plain'").unwrap();
-        assert_eq!(r.body, Body::Raw { language: RawLanguage::Text, text: "hello there".into() });
+        assert_eq!(
+            r.body,
+            Body::Raw {
+                language: RawLanguage::Text,
+                text: "hello there".into()
+            }
+        );
     }
 
     #[test]
@@ -974,7 +1089,10 @@ mod tests {
     #[test]
     fn to_curl_shape_and_escaping() {
         let r = Request {
-            body: Body::Raw { language: RawLanguage::Text, text: "it's ok".into() },
+            body: Body::Raw {
+                language: RawLanguage::Text,
+                text: "it's ok".into(),
+            },
             headers: vec![KeyValue::new("X-Note", "can't")],
             ..req(Method::Post, "https://x.test/it's")
         };
@@ -991,8 +1109,13 @@ mod tests {
         headers[1].enabled = false;
         let r = Request {
             headers,
-            auth: Auth::Bearer { token: "t0k'en".into() },
-            body: Body::Raw { language: RawLanguage::Json, text: "{\"msg\":\"it's \\\"quoted\\\"\"}".into() },
+            auth: Auth::Bearer {
+                token: "t0k'en".into(),
+            },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"msg\":\"it's \\\"quoted\\\"\"}".into(),
+            },
             params: vec![KeyValue::new("page", "2"), KeyValue::new("q", "a b")],
             ..req(Method::Post, "https://api.test/v1/things")
         };
@@ -1011,8 +1134,14 @@ mod tests {
         assert_same_wire(&form, &roundtrip(&form));
 
         let multi = Request {
-            body: Body::FormData(vec![KeyValue::new("title", "Hi 'there'"), KeyValue::new("at", "@literal")]),
-            auth: Auth::Basic { username: "alice".into(), password: "s3cret!".into() },
+            body: Body::FormData(vec![
+                KeyValue::new("title", "Hi 'there'"),
+                KeyValue::new("at", "@literal"),
+            ]),
+            auth: Auth::Basic {
+                username: "alice".into(),
+                password: "s3cret!".into(),
+            },
             ..req(Method::Post, "https://x.test/upload")
         };
         let back = roundtrip(&multi);
@@ -1031,7 +1160,10 @@ mod tests {
         assert_same_wire(&h, &roundtrip(&h));
 
         let t = Request {
-            body: Body::Raw { language: RawLanguage::Text, text: "line1\nline2 \\ 'q'".into() },
+            body: Body::Raw {
+                language: RawLanguage::Text,
+                text: "line1\nline2 \\ 'q'".into(),
+            },
             ..req(Method::Patch, "https://x.test/t")
         };
         assert_same_wire(&t, &roundtrip(&t));
@@ -1053,7 +1185,13 @@ mod regression_tests {
     fn caret_inside_bash_quotes_is_kept() {
         let cmd = "curl 'https://x.test/a' --data-raw 'a^\"b'";
         let r = parse_curl(cmd).unwrap();
-        assert_eq!(r.body, Body::Raw { language: RawLanguage::Text, text: "a^\"b".into() });
+        assert_eq!(
+            r.body,
+            Body::Raw {
+                language: RawLanguage::Text,
+                text: "a^\"b".into()
+            }
+        );
     }
 
     #[test]
@@ -1067,12 +1205,20 @@ mod regression_tests {
     #[test]
     fn ansi_c_quote_with_escaped_quote_keeps_caret() {
         let r = parse_curl("curl 'https://x.test/' --data-raw $'it\\'s ^\"x\"'").unwrap();
-        assert_eq!(r.body, Body::Raw { language: RawLanguage::Text, text: "it's ^\"x\"".into() });
+        assert_eq!(
+            r.body,
+            Body::Raw {
+                language: RawLanguage::Text,
+                text: "it's ^\"x\"".into()
+            }
+        );
     }
 
     #[test]
     fn connect_to_value_is_not_the_url() {
-        let r = parse_curl("curl --connect-to a.example.com:443:b.example.com:8443 https://api.example.com/v1").unwrap();
+        let r =
+            parse_curl("curl --connect-to a.example.com:443:b.example.com:8443 https://api.example.com/v1")
+                .unwrap();
         assert_eq!(r.url, "https://api.example.com/v1");
     }
 }

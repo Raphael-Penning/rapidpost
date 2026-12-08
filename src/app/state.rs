@@ -74,7 +74,12 @@ pub enum AuthKind {
 }
 
 impl AuthKind {
-    pub const ALL: [AuthKind; 4] = [AuthKind::None, AuthKind::Bearer, AuthKind::Basic, AuthKind::ApiKey];
+    pub const ALL: [AuthKind; 4] = [
+        AuthKind::None,
+        AuthKind::Bearer,
+        AuthKind::Basic,
+        AuthKind::ApiKey,
+    ];
 
     pub fn of(auth: &Auth) -> Self {
         match auth {
@@ -104,7 +109,12 @@ pub enum BodyKind {
 }
 
 impl BodyKind {
-    pub const ALL: [BodyKind; 4] = [BodyKind::None, BodyKind::Raw, BodyKind::UrlEncoded, BodyKind::FormData];
+    pub const ALL: [BodyKind; 4] = [
+        BodyKind::None,
+        BodyKind::Raw,
+        BodyKind::UrlEncoded,
+        BodyKind::FormData,
+    ];
 
     pub fn of(body: &Body) -> Self {
         match body {
@@ -480,7 +490,13 @@ impl App {
     pub fn push_history(&mut self, req: Request, status: Option<u16>, elapsed_ms: Option<u128>) {
         self.ws.history.insert(
             0,
-            rapidpost::model::HistoryEntry { id: Uuid::new_v4(), timestamp: chrono::Utc::now(), request: req, status, elapsed_ms },
+            rapidpost::model::HistoryEntry {
+                id: Uuid::new_v4(),
+                timestamp: chrono::Utc::now(),
+                request: req,
+                status,
+                elapsed_ms,
+            },
         );
         self.ws.history.truncate(HISTORY_LIMIT);
     }
@@ -516,7 +532,10 @@ impl App {
     }
 
     pub fn find_request_anywhere(&self, id: Uuid) -> Option<&Request> {
-        self.ws.collections.iter().find_map(|c| find_request(&c.items, id))
+        self.ws
+            .collections
+            .iter()
+            .find_map(|c| find_request(&c.items, id))
     }
 
     /// A tab is dirty when its working copy differs from the saved copy in a collection
@@ -532,7 +551,10 @@ impl App {
         self.ws
             .collections
             .iter()
-            .map(|c| Choice { id: Some(c.id), label: c.name.clone() })
+            .map(|c| Choice {
+                id: Some(c.id),
+                label: c.name.clone(),
+            })
             .collect()
     }
 
@@ -540,12 +562,18 @@ impl App {
         self.ws
             .environments
             .iter()
-            .map(|e| Choice { id: Some(e.id), label: e.name.clone() })
+            .map(|e| Choice {
+                id: Some(e.id),
+                label: e.name.clone(),
+            })
             .collect()
     }
 
     pub fn top_environment_choices(&self) -> Vec<Choice> {
-        let mut choices = vec![Choice { id: None, label: "No Environment".into() }];
+        let mut choices = vec![Choice {
+            id: None,
+            label: "No Environment".into(),
+        }];
         choices.extend(self.environment_choices());
         choices
     }
@@ -553,7 +581,12 @@ impl App {
     pub fn vars_ref(&self, target: VarTarget) -> Option<&Vec<KeyValue>> {
         match target {
             VarTarget::Globals => Some(&self.ws.globals),
-            VarTarget::Environment(id) => self.ws.environments.iter().find(|e| e.id == id).map(|e| &e.variables),
+            VarTarget::Environment(id) => self
+                .ws
+                .environments
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| &e.variables),
             VarTarget::Collection(id) => self.collection(id).map(|c| &c.variables),
         }
     }
@@ -580,7 +613,12 @@ impl App {
         match target {
             VarTarget::Globals => "Globals".into(),
             VarTarget::Environment(id) => {
-                let name = self.ws.environments.iter().find(|e| e.id == id).map_or("?", |e| e.name.as_str());
+                let name = self
+                    .ws
+                    .environments
+                    .iter()
+                    .find(|e| e.id == id)
+                    .map_or("?", |e| e.name.as_str());
                 format!("Environment: {name}")
             }
             VarTarget::Collection(id) => {
@@ -620,7 +658,10 @@ impl App {
             c.name = name.to_string();
             true
         } else {
-            self.ws.collections.iter_mut().any(|c| rename_item(&mut c.items, id, name))
+            self.ws
+                .collections
+                .iter_mut()
+                .any(|c| rename_item(&mut c.items, id, name))
         };
         if changed {
             for tab in self.tabs.iter_mut() {
@@ -658,7 +699,9 @@ impl App {
         if self.selected == Some(id) {
             self.selected = None;
         }
-        if self.pane == Pane::Variables(VarTarget::Environment(id)) || self.pane == Pane::Variables(VarTarget::Collection(id)) {
+        if self.pane == Pane::Variables(VarTarget::Environment(id))
+            || self.pane == Pane::Variables(VarTarget::Collection(id))
+        {
             self.pane = Pane::Request;
         }
         if matches!(&self.rename, Some((rid, _)) if *rid == id) {
@@ -707,7 +750,9 @@ fn fresh_id(id: &mut Uuid, taken: &mut HashSet<Uuid>) {
 fn remap_items_ids(items: &mut [Item], taken: &mut HashSet<Uuid>) {
     for item in items.iter_mut() {
         match item {
-            Item::Folder { id, items: children, .. } => {
+            Item::Folder {
+                id, items: children, ..
+            } => {
                 fresh_id(id, taken);
                 remap_items_ids(children, taken);
             }
@@ -719,7 +764,9 @@ fn remap_items_ids(items: &mut [Item], taken: &mut HashSet<Uuid>) {
 fn collect_item_ids(items: &[Item], taken: &mut HashSet<Uuid>) {
     for item in items {
         match item {
-            Item::Folder { id, items: children, .. } => {
+            Item::Folder {
+                id, items: children, ..
+            } => {
                 taken.insert(*id);
                 collect_item_ids(children, taken);
             }
@@ -748,13 +795,21 @@ pub fn find_request(items: &[Item], id: Uuid) -> Option<&Request> {
 pub fn contains_node(items: &[Item], id: Uuid) -> bool {
     items.iter().any(|item| match item {
         Item::Request(r) => r.id == id,
-        Item::Folder { id: fid, items: children, .. } => *fid == id || contains_node(children, id),
+        Item::Folder {
+            id: fid,
+            items: children,
+            ..
+        } => *fid == id || contains_node(children, id),
     })
 }
 
 pub fn item_name(items: &[Item], id: Uuid) -> Option<String> {
     items.iter().find_map(|item| match item {
-        Item::Folder { id: fid, name, items: children } => {
+        Item::Folder {
+            id: fid,
+            name,
+            items: children,
+        } => {
             if *fid == id {
                 Some(name.clone())
             } else {
@@ -779,7 +834,12 @@ pub fn replace_request(items: &mut [Item], req: &Request) -> bool {
 
 pub fn folder_children_mut(items: &mut [Item], id: Uuid) -> Option<&mut Vec<Item>> {
     for item in items.iter_mut() {
-        if let Item::Folder { id: fid, items: children, .. } = item {
+        if let Item::Folder {
+            id: fid,
+            items: children,
+            ..
+        } = item
+        {
             if *fid == id {
                 return Some(children);
             }
@@ -804,7 +864,11 @@ pub fn remove_item(items: &mut Vec<Item>, id: Uuid) -> bool {
 
 pub fn rename_item(items: &mut [Item], id: Uuid, name: &str) -> bool {
     items.iter_mut().any(|item| match item {
-        Item::Folder { id: fid, name: fname, items: children } => {
+        Item::Folder {
+            id: fid,
+            name: fname,
+            items: children,
+        } => {
             if *fid == id {
                 *fname = name.to_string();
                 true
@@ -831,7 +895,11 @@ pub fn insert_item(ws: &mut Workspace, target: Option<Uuid>, item: Item) -> Uuid
         ws.collections.push(Collection::new("My Collection"));
     }
     let index = target
-        .and_then(|t| ws.collections.iter().position(|c| c.id == t || contains_node(&c.items, t)))
+        .and_then(|t| {
+            ws.collections
+                .iter()
+                .position(|c| c.id == t || contains_node(&c.items, t))
+        })
         .unwrap_or(0);
     let col = &mut ws.collections[index];
     let id = col.id;
@@ -925,8 +993,15 @@ pub fn set_auth_kind(auth: &mut Auth, kind: AuthKind) {
     *auth = match kind {
         AuthKind::None => Auth::None,
         AuthKind::Bearer => Auth::Bearer { token: String::new() },
-        AuthKind::Basic => Auth::Basic { username: String::new(), password: String::new() },
-        AuthKind::ApiKey => Auth::ApiKey { key: String::new(), value: String::new(), in_header: true },
+        AuthKind::Basic => Auth::Basic {
+            username: String::new(),
+            password: String::new(),
+        },
+        AuthKind::ApiKey => Auth::ApiKey {
+            key: String::new(),
+            value: String::new(),
+            in_header: true,
+        },
     };
 }
 
@@ -947,7 +1022,10 @@ pub fn set_body_kind(body: &mut Body, kind: BodyKind) {
     }
     *body = match kind {
         BodyKind::None => Body::None,
-        BodyKind::Raw => Body::Raw { language: RawLanguage::default(), text: String::new() },
+        BodyKind::Raw => Body::Raw {
+            language: RawLanguage::default(),
+            text: String::new(),
+        },
         BodyKind::UrlEncoded => Body::UrlEncoded(Vec::new()),
         BodyKind::FormData => Body::FormData(Vec::new()),
     };
@@ -995,7 +1073,10 @@ mod tests {
         assert_eq!(params[1].value, "x y");
         let mut edited = params.clone();
         edited[0].value = "{{id}}".into();
-        assert_eq!(url_from_params("http://h/p?a=1", &edited), "http://h/p?a={{id}}&b=x+y");
+        assert_eq!(
+            url_from_params("http://h/p?a=1", &edited),
+            "http://h/p?a={{id}}&b=x+y"
+        );
         let mut disabled = edited.clone();
         disabled[0].enabled = false;
         let kept = params_from_url("http://h/p", &disabled);
@@ -1015,23 +1096,35 @@ mod tests {
         imported.name = "B".into();
         ws_app.make_collection_ids_unique(&mut imported);
         assert_ne!(imported.id, existing.id);
-        let Item::Request(r) = &imported.items[0] else { panic!("request expected") };
+        let Item::Request(r) = &imported.items[0] else {
+            panic!("request expected")
+        };
         assert_ne!(r.id, shared.id);
     }
 
     #[test]
     fn query_lives_only_in_params() {
-        let req = Request { url: "https://h/p?page=2".into(), ..Request::default() };
+        let req = Request {
+            url: "https://h/p?page=2".into(),
+            ..Request::default()
+        };
         let tab = Tab::new(1, req, None);
         assert_eq!(tab.req.url, "https://h/p");
         assert_eq!(tab.req.params, vec![KeyValue::new("page", "2")]);
         assert_eq!(tab.url_text, "https://h/p?page=2");
-        assert_eq!(rapidpost::http::build_url(&tab.req).unwrap().as_str(), "https://h/p?page=2");
+        assert_eq!(
+            rapidpost::http::build_url(&tab.req).unwrap().as_str(),
+            "https://h/p?page=2"
+        );
     }
 
     #[test]
     fn enabled_row_with_empty_key_survives_url_edit() {
-        let old = vec![KeyValue { enabled: true, key: String::new(), value: "abc".into() }];
+        let old = vec![KeyValue {
+            enabled: true,
+            key: String::new(),
+            value: "abc".into(),
+        }];
         let kept = params_from_url("https://h/p?x=1", &old);
         assert!(kept.iter().any(|kv| kv.value == "abc"), "{kept:?}");
     }
@@ -1039,7 +1132,10 @@ mod tests {
     #[test]
     fn placeholders_stay_readable_in_url_bar() {
         let params = vec![KeyValue::new("base", "{{ base }}")];
-        assert_eq!(url_from_params("https://h/p", &params), "https://h/p?base={{ base }}");
+        assert_eq!(
+            url_from_params("https://h/p", &params),
+            "https://h/p?base={{ base }}"
+        );
     }
 
     #[test]
@@ -1055,13 +1151,22 @@ mod tests {
     #[test]
     fn put_and_replace_request() {
         let mut ws = Workspace::default();
-        let req = Request { name: "a".into(), ..Request::default() };
+        let req = Request {
+            name: "a".into(),
+            ..Request::default()
+        };
         let cid = put_request(&mut ws, None, &req);
         assert_eq!(ws.collections.len(), 1);
         assert_eq!(ws.collections[0].id, cid);
-        let renamed = Request { name: "b".into(), ..req.clone() };
+        let renamed = Request {
+            name: "b".into(),
+            ..req.clone()
+        };
         put_request(&mut ws, None, &renamed);
         assert_eq!(ws.collections[0].items.len(), 1);
-        assert_eq!(find_request(&ws.collections[0].items, req.id).map(|r| r.name.as_str()), Some("b"));
+        assert_eq!(
+            find_request(&ws.collections[0].items, req.id).map(|r| r.name.as_str()),
+            Some("b")
+        );
     }
 }

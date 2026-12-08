@@ -138,7 +138,10 @@ fn http_raw(req: &Request) -> String {
     let body = encoded_body(req);
     if let Some(b) = &body {
         if matches!(req.body, Body::FormData(_)) && !has(&headers, "content-type") {
-            headers.push(("Content-Type".into(), format!("multipart/form-data; boundary={BOUNDARY}")));
+            headers.push((
+                "Content-Type".into(),
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            ));
         }
         if !has(&headers, "content-length") {
             headers.push(("Content-Length".into(), b.len().to_string()));
@@ -268,7 +271,10 @@ fn javascript_fetch(req: &Request) -> String {
         }
     }
     out.push_str(&js_headers_object(&http::effective_headers(req), &[]));
-    out.push_str(&format!("\nconst options = {{\n  method: {},\n  headers,\n", dq(req.method.as_str())));
+    out.push_str(&format!(
+        "\nconst options = {{\n  method: {},\n  headers,\n",
+        dq(req.method.as_str())
+    ));
     if let Some(b) = body_expr {
         out.push_str(&format!("  body: {b},\n"));
     }
@@ -300,7 +306,9 @@ fn node_axios(req: &Request) -> String {
         }
         Body::FormData(kvs) => {
             // The form-data package builds its own multipart headers; they must be merged in.
-            out = String::from("const axios = require(\"axios\");\nconst FormData = require(\"form-data\");\n\n");
+            out = String::from(
+                "const axios = require(\"axios\");\nconst FormData = require(\"form-data\");\n\n",
+            );
             out.push_str("const data = new FormData();\n");
             for (k, v) in enabled_pairs(kvs) {
                 out.push_str(&format!("data.append({}, {});\n", dq(k), dq(v)));
@@ -360,7 +368,10 @@ fn rust_reqwest(req: &Request) -> String {
         Body::UrlEncoded(kvs) => {
             let pairs = enabled_pairs(kvs);
             if !pairs.is_empty() {
-                let items: Vec<String> = pairs.iter().map(|(k, v)| format!("({}, {})", rs(k), rs(v))).collect();
+                let items: Vec<String> = pairs
+                    .iter()
+                    .map(|(k, v)| format!("({}, {})", rs(k), rs(v)))
+                    .collect();
                 chain.push_str(&format!("\n        .form(&[{}])", items.join(", ")));
             }
         }
@@ -449,7 +460,11 @@ fn go_net_http(req: &Request) -> String {
 
 fn httpie(req: &Request) -> String {
     let (url, _) = url_of(req);
-    let mut parts = vec![format!("http --ignore-stdin {} {}", req.method.as_str(), sh_quote(&url))];
+    let mut parts = vec![format!(
+        "http --ignore-stdin {} {}",
+        req.method.as_str(),
+        sh_quote(&url)
+    )];
     for (k, v) in http::effective_headers(req) {
         parts.push(sh_quote(&format!("{k}:{v}")));
     }
@@ -479,13 +494,20 @@ mod tests {
     use crate::model::{Auth, KeyValue, Method, RawLanguage, Request};
 
     fn req(method: Method, url: &str) -> Request {
-        Request { method, url: url.into(), ..Default::default() }
+        Request {
+            method,
+            url: url.into(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn curl_delegates_to_to_curl() {
         let r = Request {
-            body: Body::Raw { language: RawLanguage::Json, text: "{\"a\":\"it's\"}".into() },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"a\":\"it's\"}".into(),
+            },
             ..req(Method::Post, "https://x.test/p?q=1")
         };
         assert_eq!(generate(&r, Language::Curl), curl::to_curl(&r));
@@ -507,7 +529,10 @@ mod tests {
     #[test]
     fn python_escapes_quotes_and_control_chars() {
         let r = Request {
-            body: Body::Raw { language: RawLanguage::Text, text: "say \"hi\"\n\u{1}\\".into() },
+            body: Body::Raw {
+                language: RawLanguage::Text,
+                text: "say \"hi\"\n\u{1}\\".into(),
+            },
             ..req(Method::Post, "https://x.test/")
         };
         let out = generate(&r, Language::PythonRequests);
@@ -530,7 +555,10 @@ mod tests {
     #[test]
     fn javascript_fetch_form_and_json_escaping() {
         let r = Request {
-            body: Body::Raw { language: RawLanguage::Json, text: "{\"q\":\"a\\\\b\"}".into() },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"q\":\"a\\\\b\"}".into(),
+            },
             ..req(Method::Put, "https://x.test/j")
         };
         let out = generate(&r, Language::JavaScriptFetch);
@@ -550,7 +578,10 @@ mod tests {
     #[test]
     fn axios_lowercase_method_and_auth_header() {
         let r = Request {
-            auth: Auth::Basic { username: "u".into(), password: "p".into() },
+            auth: Auth::Basic {
+                username: "u".into(),
+                password: "p".into(),
+            },
             ..req(Method::Delete, "https://x.test/d")
         };
         let out = generate(&r, Language::NodeAxios);
@@ -574,7 +605,10 @@ mod tests {
     #[test]
     fn rust_control_chars_use_valid_rust_escapes() {
         let r = Request {
-            body: Body::Raw { language: RawLanguage::Text, text: "\u{1b}[0m\u{8}\t\"".into() },
+            body: Body::Raw {
+                language: RawLanguage::Text,
+                text: "\u{1b}[0m\u{8}\t\"".into(),
+            },
             ..req(Method::Post, "https://x.test/r")
         };
         let out = generate(&r, Language::RustReqwest);
@@ -602,7 +636,10 @@ mod tests {
     #[test]
     fn go_escapes_and_imports_match_usage() {
         let r = Request {
-            body: Body::Raw { language: RawLanguage::Json, text: "{\"x\":\"\\u0007\"}".into() },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"x\":\"\\u0007\"}".into(),
+            },
             ..req(Method::Post, "https://x.test/g")
         };
         let out = generate(&r, Language::GoNetHttp);
@@ -627,7 +664,10 @@ mod tests {
     fn httpie_quoting_and_body_modes() {
         let r = Request {
             headers: vec![KeyValue::new("X-Note", "it's")],
-            body: Body::Raw { language: RawLanguage::Text, text: "a'b".into() },
+            body: Body::Raw {
+                language: RawLanguage::Text,
+                text: "a'b".into(),
+            },
             ..req(Method::Patch, "https://x.test/h")
         };
         let out = generate(&r, Language::Httpie);
@@ -650,14 +690,20 @@ mod tests {
             ..req(Method::Get, "http://localhost:8080/api/v1")
         };
         let out = generate(&r, Language::HttpRaw);
-        assert!(out.starts_with("GET /api/v1?q=a+b HTTP/1.1\r\nHost: localhost:8080\r\n"), "{out}");
+        assert!(
+            out.starts_with("GET /api/v1?q=a+b HTTP/1.1\r\nHost: localhost:8080\r\n"),
+            "{out}"
+        );
         assert!(out.ends_with("\r\n\r\n"));
     }
 
     #[test]
     fn http_raw_default_port_omitted_and_content_length() {
         let r = Request {
-            body: Body::Raw { language: RawLanguage::Json, text: "{}".into() },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: "{}".into(),
+            },
             ..req(Method::Post, "https://x.test:443/p")
         };
         let out = generate(&r, Language::HttpRaw);
@@ -674,7 +720,9 @@ mod tests {
             ..req(Method::Post, "https://x.test/up")
         };
         let out = generate(&r, Language::HttpRaw);
-        assert!(out.contains(&format!("Content-Type: multipart/form-data; boundary={BOUNDARY}\r\n")));
+        assert!(out.contains(&format!(
+            "Content-Type: multipart/form-data; boundary={BOUNDARY}\r\n"
+        )));
         assert!(out.contains("Content-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n"));
         assert!(out.ends_with(&format!("--{BOUNDARY}--\r\n")));
     }
@@ -706,7 +754,10 @@ mod tests {
     #[test]
     fn curl_snippet_round_trips_through_parser() {
         let r = Request {
-            body: Body::Raw { language: RawLanguage::Json, text: "{\"n\":\"O'Brien\"}".into() },
+            body: Body::Raw {
+                language: RawLanguage::Json,
+                text: "{\"n\":\"O'Brien\"}".into(),
+            },
             auth: Auth::Bearer { token: "x".into() },
             ..req(Method::Post, "https://x.test/rt?z=1")
         };
@@ -726,7 +777,10 @@ mod regression_tests {
     fn fetch_omits_body_on_get() {
         let req = Request {
             url: "https://x.test/".into(),
-            body: Body::Raw { language: RawLanguage::Text, text: "x".into() },
+            body: Body::Raw {
+                language: RawLanguage::Text,
+                text: "x".into(),
+            },
             ..Default::default()
         };
         let code = generate(&req, Language::JavaScriptFetch);
@@ -743,7 +797,10 @@ mod regression_tests {
             ..Default::default()
         };
         let code = generate(&req, Language::PythonRequests);
-        assert!(code.contains(r#"("tag", "a")"#) && code.contains(r#"("tag", "b")"#), "{code}");
+        assert!(
+            code.contains(r#"("tag", "a")"#) && code.contains(r#"("tag", "b")"#),
+            "{code}"
+        );
     }
 
     #[test]

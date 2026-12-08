@@ -24,7 +24,9 @@ static READ_FAILED: AtomicBool = AtomicBool::new(false);
 pub fn workspace_path() -> PathBuf {
     let dir = match std::env::var_os(DATA_DIR_ENV) {
         Some(d) if !d.is_empty() => PathBuf::from(d),
-        _ => dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("RapidPost"),
+        _ => dirs::data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("RapidPost"),
     };
     dir.join(FILE_NAME)
 }
@@ -36,13 +38,19 @@ pub fn load() -> Workspace {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Workspace::default(),
         Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-            eprintln!("RapidPost: {} is not valid UTF-8 ({e}); starting with an empty workspace", path.display());
+            eprintln!(
+                "RapidPost: {} is not valid UTF-8 ({e}); starting with an empty workspace",
+                path.display()
+            );
             backup_corrupt(&path);
             return Workspace::default();
         }
         Err(e) => {
             // Not moved aside: the file may be fine and only temporarily unreadable.
-            eprintln!("RapidPost: cannot read {}: {e}; saving is disabled until it can be read", path.display());
+            eprintln!(
+                "RapidPost: cannot read {}: {e}; saving is disabled until it can be read",
+                path.display()
+            );
             READ_FAILED.store(true, Ordering::SeqCst);
             return Workspace::default();
         }
@@ -50,7 +58,10 @@ pub fn load() -> Workspace {
     match serde_json::from_str::<Workspace>(&text) {
         Ok(ws) => ws,
         Err(e) => {
-            eprintln!("RapidPost: {} is corrupt ({e}); starting with an empty workspace", path.display());
+            eprintln!(
+                "RapidPost: {} is corrupt ({e}); starting with an empty workspace",
+                path.display()
+            );
             backup_corrupt(&path);
             Workspace::default()
         }
@@ -71,7 +82,10 @@ fn save_seq(ws: &Workspace, seq: u64) -> Result<(), String> {
         return Ok(());
     }
     let path = workspace_path();
-    let dir = path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+    let dir = path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
     fs::create_dir_all(&dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     let json = serde_json::to_string_pretty(ws).map_err(|e| format!("Cannot serialize workspace: {e}"))?;
 
@@ -96,7 +110,11 @@ fn save_seq(ws: &Workspace, seq: u64) -> Result<(), String> {
 /// called (not when the future runs), so saves land on disk in the order they were requested.
 pub fn save_async(ws: Workspace) -> impl std::future::Future<Output = Result<(), String>> {
     let seq = NEXT_SEQ.fetch_add(1, Ordering::SeqCst);
-    async move { tokio::task::spawn_blocking(move || save_seq(&ws, seq)).await.map_err(|e| e.to_string())? }
+    async move {
+        tokio::task::spawn_blocking(move || save_seq(&ws, seq))
+            .await
+            .map_err(|e| e.to_string())?
+    }
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -119,7 +137,10 @@ fn backup_corrupt(path: &Path) {
 }
 
 fn corrupt_backup_path(path: &Path) -> PathBuf {
-    let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut candidate = dir.join(format!("{FILE_NAME}.corrupt-{ts}"));
     let mut n = 1;
@@ -182,7 +203,10 @@ mod tests {
             history: vec![HistoryEntry {
                 id: Uuid::new_v4(),
                 timestamp: chrono::Utc::now(),
-                request: Request { url: "https://example.com".into(), ..Default::default() },
+                request: Request {
+                    url: "https://example.com".into(),
+                    ..Default::default()
+                },
                 status: Some(200),
                 elapsed_ms: Some(42),
             }],
@@ -235,7 +259,10 @@ mod tests {
     fn save_overwrites_previous_contents() {
         let _sb = Sandbox::new("overwrite");
         save(&sample_workspace()).unwrap();
-        let second = Workspace { globals: vec![KeyValue::new("only", "this")], ..Default::default() };
+        let second = Workspace {
+            globals: vec![KeyValue::new("only", "this")],
+            ..Default::default()
+        };
         save(&second).unwrap();
         assert_eq!(load(), second);
     }
@@ -302,7 +329,11 @@ mod tests {
         let backups = fs::read_dir(&sb.dir)
             .unwrap()
             .filter(|e| {
-                e.as_ref().unwrap().file_name().to_string_lossy().starts_with("workspace.json.corrupt-")
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("workspace.json.corrupt-")
             })
             .count();
         assert_eq!(backups, 1);

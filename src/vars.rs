@@ -5,7 +5,10 @@ use crate::model::{Auth, Body, KeyValue, Request};
 
 fn lookup<'a>(name: &str, layers: &[&'a [KeyValue]]) -> Option<&'a str> {
     layers.iter().find_map(|layer| {
-        layer.iter().find(|kv| kv.enabled && kv.key == name).map(|kv| kv.value.as_str())
+        layer
+            .iter()
+            .find(|kv| kv.enabled && kv.key == name)
+            .map(|kv| kv.value.as_str())
     })
 }
 
@@ -96,19 +99,29 @@ pub fn resolve_request(req: &Request, layers: &[&[KeyValue]]) -> Request {
         headers: resolve_kvs(&req.headers, layers),
         body: match &req.body {
             Body::None => Body::None,
-            Body::Raw { language, text } => Body::Raw { language: *language, text: r(text) },
+            Body::Raw { language, text } => Body::Raw {
+                language: *language,
+                text: r(text),
+            },
             Body::UrlEncoded(kvs) => Body::UrlEncoded(resolve_kvs(kvs, layers)),
             Body::FormData(kvs) => Body::FormData(resolve_kvs(kvs, layers)),
         },
         auth: match &req.auth {
             Auth::None => Auth::None,
             Auth::Bearer { token } => Auth::Bearer { token: r(token) },
-            Auth::Basic { username, password } => {
-                Auth::Basic { username: r(username), password: r(password) }
-            }
-            Auth::ApiKey { key, value, in_header } => {
-                Auth::ApiKey { key: r(key), value: r(value), in_header: *in_header }
-            }
+            Auth::Basic { username, password } => Auth::Basic {
+                username: r(username),
+                password: r(password),
+            },
+            Auth::ApiKey {
+                key,
+                value,
+                in_header,
+            } => Auth::ApiKey {
+                key: r(key),
+                value: r(value),
+                in_header: *in_header,
+            },
         },
     }
 }
@@ -122,7 +135,10 @@ mod tests {
         let env = vec![KeyValue::new("host", "env.example")];
         let glob = vec![KeyValue::new("host", "glob.example"), KeyValue::new("v", "1")];
         let layers: &[&[KeyValue]] = &[&env, &glob];
-        assert_eq!(resolve("https://{{host}}/v{{ v }}/{{x}}", layers), "https://env.example/v1/{{x}}");
+        assert_eq!(
+            resolve("https://{{host}}/v{{ v }}/{{x}}", layers),
+            "https://env.example/v1/{{x}}"
+        );
         assert_eq!(unresolved("{{x}} {{host}} {{x}}", layers), vec!["x".to_string()]);
         assert_eq!(resolve("a {{ b", layers), "a {{ b");
     }
