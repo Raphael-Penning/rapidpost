@@ -531,6 +531,24 @@ mod tests {
         (App::new(ws), id)
     }
 
+    /// End-to-end: URL typed into the UI -> variable resolution -> real HTTP call.
+    /// Run with `cargo test --bin rapidpost -- --ignored`.
+    #[test]
+    #[ignore]
+    fn typed_url_with_env_var_is_sent_once() {
+        let (mut app, env) = app_with_env();
+        app.ws.environments[0].variables.push(rapidpost::model::KeyValue::new("bv", "x y"));
+        app.ws.active_environment = Some(env);
+        let _ = app.handle(Message::UrlChanged("https://httpbin.org/get?a=1&b={{bv}}".into()));
+        let tab = &app.tabs[app.active_index()];
+        let resolved = app.resolve_for(&tab.req, tab.origin);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let resp = rt.block_on(rapidpost::http::send(resolved)).expect("request failed");
+        assert_eq!(resp.status, 200);
+        let v: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+        assert_eq!(v["args"], serde_json::json!({"a": "1", "b": "x y"}), "{v}");
+    }
+
     #[test]
     fn variable_grid_edit_marks_workspace_dirty() {
         let (mut app, env) = app_with_env();
