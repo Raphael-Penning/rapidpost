@@ -1,6 +1,6 @@
 //! Building and sending HTTP requests. Callers resolve variables first (`vars::resolve_request`).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 
@@ -77,25 +77,45 @@ pub fn effective_headers(req: &Request) -> Vec<(String, String)> {
     headers
 }
 
+/// Largest response body kept in memory; bigger responses are rejected instead of buffered.
+pub const MAX_BODY_BYTES: usize = 50 * 1024 * 1024;
+
+/// A connection that cannot be opened within this time fails.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest silence (no bytes received) tolerated while waiting for a response.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(concat!("RapidPost/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::limited(10))
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
         .build()
         .map_err(|e| e.to_string())
+}
+
+fn describe_error(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        format!("Request timed out: {e}")
+    } else {
+        format!("{e}")
+    }
 }
 
 /// Send an already-resolved request.
 pub async fn send(req: Request) -> Result<Response, String> {
     let url = build_url(&req)?;
     let method = reqwest::Method::from_bytes(req.method.as_str().as_bytes()).map_err(|e| e.to_string())?;
+    let headers = effective_headers(&req);
     let mut builder = client()?.request(method, url);
-    for (k, v) in effective_headers(&req) {
+    for (k, v) in headers {
         builder = builder.header(k, v);
     }
-    builder = match &req.body {
+    // Consume the body by value so a large raw payload is not copied.
+    builder = match req.body {
         Body::None => builder,
-        Body::Raw { text, .. } => builder.body(text.clone()),
+        Body::Raw { text, .. } => builder.body(text),
         Body::UrlEncoded(kvs) => {
             let pairs: Vec<(&str, &str)> =
                 kvs.iter().filter(|k| k.enabled).map(|k| (k.key.as_str(), k.value.as_str())).collect();
@@ -103,15 +123,15 @@ pub async fn send(req: Request) -> Result<Response, String> {
         }
         Body::FormData(kvs) => {
             let mut form = reqwest::multipart::Form::new();
-            for kv in kvs.iter().filter(|k| k.enabled) {
-                form = form.text(kv.key.clone(), kv.value.clone());
+            for kv in kvs.into_iter().filter(|k| k.enabled) {
+                form = form.text(kv.key, kv.value);
             }
             builder.multipart(form)
         }
     };
 
     let start = Instant::now();
-    let resp = builder.send().await.map_err(|e| format!("{e}"))?;
+    let mut resp = builder.send().await.map_err(|e| describe_error(&e))?;
     let status = resp.status();
     let final_url = resp.url().to_string();
     let headers = resp
@@ -119,7 +139,13 @@ pub async fn send(req: Request) -> Result<Response, String> {
         .iter()
         .map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
         .collect();
-    let body = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| describe_error(&e))? {
+        if body.len() + chunk.len() > MAX_BODY_BYTES {
+            return Err(format!("Response body exceeds the {} MB limit", MAX_BODY_BYTES / (1024 * 1024)));
+        }
+        body.extend_from_slice(&chunk);
+    }
     Ok(Response {
         status: status.as_u16(),
         status_text: status.canonical_reason().unwrap_or("").to_string(),
@@ -156,5 +182,97 @@ mod tests {
         let h = effective_headers(&req);
         assert!(h.contains(&("Authorization".into(), "Basic dTpw".into())));
         assert!(h.contains(&("Content-Type".into(), "application/json".into())));
+    }
+}
+
+/// Live network checks against httpbin.org. Ignored by default; run with
+/// `cargo test --lib http::network -- --ignored`.
+#[cfg(test)]
+mod network {
+    use super::*;
+    use crate::model::{KeyValue, Method, RawLanguage};
+
+    fn json_of(resp: &Response) -> serde_json::Value {
+        serde_json::from_slice(&resp.body).expect("httpbin returns JSON")
+    }
+
+    #[tokio::test]
+    #[ignore = "needs network access to httpbin.org"]
+    async fn get_with_params() {
+        let req = Request {
+            url: "https://httpbin.org/get".into(),
+            params: vec![KeyValue::new("a", "1 2"), KeyValue::new("b", "x")],
+            ..Default::default()
+        };
+        let resp = send(req).await.expect("GET succeeds");
+        assert_eq!(resp.status, 200);
+        let j = json_of(&resp);
+        assert_eq!(j["args"]["a"], "1 2");
+        assert_eq!(j["args"]["b"], "x");
+    }
+
+    #[tokio::test]
+    #[ignore = "needs network access to httpbin.org"]
+    async fn post_json_body() {
+        let req = Request {
+            method: Method::Post,
+            url: "https://httpbin.org/post".into(),
+            body: Body::Raw { language: RawLanguage::Json, text: r#"{"name":"rapid \"q\""}"#.into() },
+            ..Default::default()
+        };
+        let resp = send(req).await.expect("POST succeeds");
+        assert_eq!(resp.status, 200);
+        let j = json_of(&resp);
+        assert_eq!(j["json"]["name"], "rapid \"q\"");
+        assert_eq!(j["headers"]["Content-Type"], "application/json");
+    }
+
+    #[tokio::test]
+    #[ignore = "needs network access to httpbin.org"]
+    async fn basic_auth_ok_and_wrong_password() {
+        let ok = Request {
+            url: "https://httpbin.org/basic-auth/user/pass".into(),
+            auth: Auth::Basic { username: "user".into(), password: "pass".into() },
+            ..Default::default()
+        };
+        let resp = send(ok).await.expect("auth request succeeds");
+        assert_eq!(resp.status, 200);
+        assert_eq!(json_of(&resp)["authenticated"], true);
+
+        let bad = Request {
+            url: "https://httpbin.org/basic-auth/user/pass".into(),
+            auth: Auth::Basic { username: "user".into(), password: "wrong".into() },
+            ..Default::default()
+        };
+        assert_eq!(send(bad).await.expect("request completes").status, 401);
+    }
+}
+
+#[cfg(test)]
+mod limits {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn oversized_response_body_is_rejected() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 60000000\r\n\r\n");
+                let chunk = vec![b'a'; 1 << 20];
+                for _ in 0..60 {
+                    if stream.write_all(&chunk).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let req = Request { url: format!("http://127.0.0.1:{port}/"), ..Default::default() };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let err = rt.block_on(send(req)).expect_err("body over the cap must fail");
+        assert!(err.contains("limit"), "{err}");
     }
 }
