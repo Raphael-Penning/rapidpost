@@ -10,6 +10,8 @@ use crate::model::Workspace;
 
 const DATA_DIR_ENV: &str = "RAPIDPOST_DATA_DIR";
 const FILE_NAME: &str = "workspace.json";
+/// Corrupt-workspace backups beyond this count are deleted, oldest first.
+const MAX_CORRUPT_BACKUPS: usize = 5;
 
 /// Sequence number of the next snapshot; numbers follow the order in which snapshots are taken.
 static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -86,10 +88,11 @@ fn save_seq(ws: &Workspace, seq: u64) -> Result<(), String> {
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
-    fs::create_dir_all(&dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
+    ensure_private_dir(&dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     let json = serde_json::to_string_pretty(ws).map_err(|e| format!("Cannot serialize workspace: {e}"))?;
 
-    let tmp = dir.join(format!("{FILE_NAME}.tmp"));
+    // Unique, freshly created temp file: never follows or reuses an existing entry.
+    let tmp = dir.join(format!(".{FILE_NAME}.{}.tmp", uuid::Uuid::new_v4().simple()));
     if let Err(e) = write_synced(&tmp, json.as_bytes()) {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Cannot write {}: {e}", tmp.display()));
@@ -117,17 +120,93 @@ pub fn save_async(ws: Workspace) -> impl std::future::Future<Output = Result<(),
     }
 }
 
+/// Creates the data directory. New directories are owner-only (0700 on Unix); the default
+/// `RapidPost` directory is also tightened if an older version created it with wider rights.
+/// A directory chosen via `RAPIDPOST_DATA_DIR` that already exists is left as it is.
+fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    if dir.is_dir() {
+        #[cfg(unix)]
+        if std::env::var_os(DATA_DIR_ENV).is_none_or(|d| d.is_empty()) {
+            use std::os::unix::fs::PermissionsExt;
+            let meta = fs::symlink_metadata(dir)?;
+            if meta.file_type().is_dir() && meta.permissions().mode() & 0o077 != 0 {
+                fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+            }
+        }
+        return Ok(());
+    }
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
+}
+
+/// Writes `bytes` to a new file that must not exist yet (`create_new` = O_CREAT|O_EXCL, which
+/// also refuses an existing symlink instead of following it) and is
+/// readable only by the owner (0600 on Unix).
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = fs::File::create(path)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+/// Owner-only permissions for an existing file (best effort, Unix only).
+fn make_private(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Deletes the oldest corrupt-workspace backups so that at most `MAX_CORRUPT_BACKUPS` remain.
+fn prune_corrupt_backups(dir: &Path) {
+    let prefix = format!("{FILE_NAME}.corrupt-");
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut backups: Vec<(SystemTime, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+        .map(|e| {
+            (
+                e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH),
+                e.path(),
+            )
+        })
+        .collect();
+    if backups.len() <= MAX_CORRUPT_BACKUPS {
+        return;
+    }
+    backups.sort();
+    for (_, path) in &backups[..backups.len() - MAX_CORRUPT_BACKUPS] {
+        let _ = fs::remove_file(path);
+    }
 }
 
 /// Moves a damaged workspace file aside so that the next save does not overwrite it.
 fn backup_corrupt(path: &Path) {
     let dest = corrupt_backup_path(path);
     match fs::rename(path, &dest) {
-        Ok(()) => eprintln!("RapidPost: previous workspace kept at {}", dest.display()),
+        Ok(()) => {
+            make_private(&dest);
+            if let Some(dir) = dest.parent() {
+                prune_corrupt_backups(dir);
+            }
+            eprintln!("RapidPost: previous workspace kept at {}", dest.display());
+        }
         Err(e) => {
             // The damaged file is still in place; refuse to save over it.
             READ_FAILED.store(true, Ordering::SeqCst);
@@ -251,7 +330,12 @@ mod tests {
         let ws = sample_workspace();
         save(&ws).unwrap();
         assert!(nested.join(FILE_NAME).exists());
-        assert!(!nested.join(format!("{FILE_NAME}.tmp")).exists());
+        let leftovers: Vec<_> = fs::read_dir(&nested)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
         assert_eq!(load(), ws);
     }
 
@@ -337,5 +421,84 @@ mod tests {
             })
             .count();
         assert_eq!(backups, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_file_and_new_directory_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let sb = Sandbox::new("perms");
+        let nested = sb.dir.join("fresh");
+        std::env::set_var(DATA_DIR_ENV, &nested);
+        save(&sample_workspace()).unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&nested.join(FILE_NAME)), 0o600);
+        assert_eq!(mode(&nested), 0o700);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn planted_symlink_at_old_temp_name_is_not_followed() {
+        let sb = Sandbox::new("symlink");
+        let victim = sb.dir.join("victim.txt");
+        fs::write(&victim, "keep me").unwrap();
+        std::os::unix::fs::symlink(&victim, sb.dir.join(format!("{FILE_NAME}.tmp"))).unwrap();
+        save(&sample_workspace()).unwrap();
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep me");
+        assert!(!fs::symlink_metadata(sb.file()).unwrap().file_type().is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_synced_refuses_existing_entries() {
+        let sb = Sandbox::new("exclusive");
+        let target = sb.dir.join("exists");
+        fs::write(&target, "x").unwrap();
+        assert!(write_synced(&target, b"y").is_err());
+        let link = sb.dir.join("link");
+        std::os::unix::fs::symlink(sb.dir.join("nowhere"), &link).unwrap();
+        assert!(write_synced(&link, b"y").is_err());
+        assert!(!sb.dir.join("nowhere").exists());
+    }
+
+    #[test]
+    fn corrupt_backups_are_capped() {
+        let sb = Sandbox::new("prune");
+        for i in 0..(MAX_CORRUPT_BACKUPS + 3) {
+            fs::write(sb.dir.join(format!("{FILE_NAME}.corrupt-{i}")), "old").unwrap();
+        }
+        fs::write(sb.file(), "broken").unwrap();
+        let _ = load();
+        let count = fs::read_dir(&sb.dir)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("workspace.json.corrupt-")
+            })
+            .count();
+        assert_eq!(count, MAX_CORRUPT_BACKUPS);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn corrupt_backup_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let sb = Sandbox::new("backup-perms");
+        fs::write(sb.file(), "broken").unwrap();
+        let _ = load();
+        let backup = fs::read_dir(&sb.dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("workspace.json.corrupt-")
+            })
+            .unwrap();
+        assert_eq!(fs::metadata(backup).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

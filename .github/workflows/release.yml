@@ -9,8 +9,9 @@ on:
         description: "Existing tag to build (e.g. v1.0.0)"
         required: true
 
+# Read-only by default; only the publish job below gets write access.
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -31,13 +32,18 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Validate tag name
+        shell: bash
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid tag: $TAG"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ env.TAG }}
-      - uses: dtolnay/rust-toolchain@stable
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: 1.95.0
           targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release-${{ matrix.name }}
 
@@ -61,9 +67,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libfontconfig1-dev libdbus-1-dev
           cargo build --release --locked
-          mkdir -p dist/rapidpost-$TAG-linux-x86_64
-          cp target/release/rapidpost README.md LICENSE assets/icon.png dist/rapidpost-$TAG-linux-x86_64/
-          tar -C dist -czf dist/rapidpost-$TAG-linux-x86_64.tar.gz rapidpost-$TAG-linux-x86_64
+          mkdir -p "dist/rapidpost-$TAG-linux-x86_64"
+          cp target/release/rapidpost README.md LICENSE assets/icon.png "dist/rapidpost-$TAG-linux-x86_64/"
+          tar -C dist -czf "dist/rapidpost-$TAG-linux-x86_64.tar.gz" "rapidpost-$TAG-linux-x86_64"
 
       - name: Build Windows
         if: runner.os == 'Windows'
@@ -76,7 +82,7 @@ jobs:
           Copy-Item README.md, LICENSE $d
           Compress-Archive -Path $d -DestinationPath "$d.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.name }}
           path: |
@@ -88,8 +94,10 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
           merge-multiple: true
@@ -99,8 +107,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Fails if the release already exists: published assets are never replaced.
           gh release create "$TAG" artifacts/* \
-            --repo "${{ github.repository }}" \
+            --repo "$GITHUB_REPOSITORY" \
             --title "RapidPost $TAG" \
-            --generate-notes || \
-          gh release upload "$TAG" artifacts/* --repo "${{ github.repository }}" --clobber
+            --verify-tag \
+            --generate-notes
