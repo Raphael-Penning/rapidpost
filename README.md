@@ -43,6 +43,14 @@ scripts/bundle-macos.sh && ditto target/bundle/RapidPost.app /Applications/Rapid
 
 Version in `Cargo.toml` erhöhen, mergen, dann `git tag vX.Y.Z && git push origin vX.Y.Z` – der Release-Workflow baut alle Plattformen und veröffentlicht das GitHub-Release.
 
+Der Workflow signiert `SHA256SUMS.txt` mit dem Ed25519-Schlüssel aus dem Repo-Secret `UPDATE_SIGNING_KEY` (PEM) und prüft die Signatur gegen `assets/update-public-key.pem`. Ohne Secret oder bei falschem Schlüssel bricht der Release ab. Tags mit Bindestrich (`v2.0.0-rc.1`) werden als Pre-Release veröffentlicht.
+
+## Automatische Updates
+
+Beim Start fragt RapidPost die GitHub-API nach dem neuesten Release (ein GET ohne Nutzerdaten; der User-Agent enthält die Versionsnummer). Gibt es eine neuere Version, erscheint ein Hinweis. Erst nach Klick auf „Install update“ wird das Archiv geladen, die Signatur der Prüfsummen und die SHA-256 des Archivs geprüft und die installierte App ersetzt – ohne Admin-Abfrage. Fehlen Schreibrechte am Installationsort (z. B. `Program Files`, `/usr/bin`), bietet die App stattdessen die Release-Seite an.
+
+Den Check abschalten: `RAPIDPOST_NO_UPDATE_CHECK=1`.
+
 ## Bauen & starten
 
 ```bash

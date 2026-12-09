@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use rapidpost::codegen::Language;
 use rapidpost::model::{Auth, Body, Collection, Item, KeyValue, Method, RawLanguage, Response};
-use rapidpost::vars;
+use rapidpost::{update, vars};
 
 use super::state::*;
 use super::style::{self, SP_1, SP_2, SP_3, SP_4, SP_6};
@@ -22,6 +22,7 @@ impl App {
         let body = column![
             self.top_bar(),
             rule::horizontal(1).style(style::divider),
+            self.update_banner(),
             row![
                 self.sidebar(),
                 rule::vertical(1).style(style::divider),
@@ -75,6 +76,62 @@ impl App {
         .padding([SP_2, SP_4])
         .width(Fill)
         .style(style::chrome)
+        .into()
+    }
+
+    /// Self-update notice; empty while there is nothing to show.
+    fn update_banner(&self) -> Element<'_, Message> {
+        let (color, message, actions): (_, String, Vec<Element<'_, Message>>) = match &self.update {
+            UpdateState::Idle => return space().height(0).into(),
+            UpdateState::Available(r) => (
+                style::ACCENT,
+                format!(
+                    "RapidPost {} is available (you have {}).",
+                    r.version,
+                    update::current_version()
+                ),
+                vec![
+                    banner_button("Release notes", Message::UpdateOpenPage, false),
+                    banner_button("Later", Message::UpdateDismiss, false),
+                    banner_button("Install update", Message::UpdateInstall, true),
+                ],
+            ),
+            UpdateState::Installing(r) => (
+                style::INFO,
+                format!("Downloading and verifying RapidPost {}…", r.version),
+                Vec::new(),
+            ),
+            UpdateState::Installed(i) => (
+                style::SUCCESS,
+                format!("RapidPost {} is installed. Restart to use it.", i.version),
+                vec![
+                    banner_button("Later", Message::UpdateDismiss, false),
+                    banner_button("Restart now", Message::UpdateRelaunch, true),
+                ],
+            ),
+            UpdateState::Failed(r, error) => (
+                style::DANGER,
+                format!("Update to {} failed: {error}", r.version),
+                vec![
+                    banner_button("Dismiss", Message::UpdateDismiss, false),
+                    banner_button("Open release page", Message::UpdateOpenPage, false),
+                    banner_button("Retry", Message::UpdateInstall, true),
+                ],
+            ),
+        };
+        let mut content = row![text(message).size(style::TEXT_BODY).width(Fill)]
+            .spacing(SP_2)
+            .align_y(CENTER_Y);
+        for action in actions {
+            content = content.push(action);
+        }
+        column![
+            container(content)
+                .padding([SP_2, SP_4])
+                .width(Fill)
+                .style(style::banner(color)),
+            rule::horizontal(1).style(style::divider),
+        ]
         .into()
     }
 
@@ -824,6 +881,18 @@ fn secondary_button(label: &'static str, press: Message) -> Element<'static, Mes
         .on_press(press)
         .style(style::btn_secondary)
         .padding([6.0, SP_3])
+        .into()
+}
+
+fn banner_button(label: &'static str, press: Message, primary: bool) -> Element<'static, Message> {
+    button(text(label).size(style::TEXT_SM))
+        .on_press(press)
+        .style(if primary {
+            style::btn_primary
+        } else {
+            style::btn_secondary
+        })
+        .padding([4.0, SP_3])
         .into()
 }
 

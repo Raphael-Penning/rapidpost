@@ -5,14 +5,14 @@ use std::collections::HashSet;
 
 use iced::task;
 use iced::widget::text_editor;
-use iced::Theme;
+use iced::{Task, Theme};
 use uuid::Uuid;
 
 use rapidpost::codegen::Language;
 use rapidpost::model::{
     Auth, Body, Collection, Environment, Item, KeyValue, Method, RawLanguage, Request, Response, Workspace,
 };
-use rapidpost::{storage, vars};
+use rapidpost::{storage, update, vars};
 
 use super::style;
 
@@ -269,6 +269,24 @@ pub enum Message {
     CopyBody,
     // persistence
     Saved(Result<(), String>),
+    // self-update
+    UpdateChecked(Result<Option<update::Release>, String>),
+    UpdateInstall,
+    UpdateInstalled(Result<update::Installed, String>),
+    UpdateRelaunch,
+    UpdateSavedForRestart(Result<(), String>),
+    UpdateOpenPage,
+    UpdateDismiss,
+}
+
+/// Self-update banner state. `Idle` shows nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateState {
+    Idle,
+    Available(update::Release),
+    Installing(update::Release),
+    Installed(update::Installed),
+    Failed(update::Release, String),
 }
 
 /// One open request tab. `req` is the working copy; `origin` is the collection it belongs to.
@@ -361,11 +379,19 @@ pub struct App {
     pub status: Option<String>,
     /// Set by every change to the workspace; `update` persists it afterwards.
     pub ws_dirty: bool,
+    pub update: UpdateState,
 }
 
 impl App {
-    pub fn boot() -> App {
-        App::new(storage::load())
+    /// Loads the workspace and, unless disabled, checks for a newer release in the background.
+    pub fn boot() -> (App, Task<Message>) {
+        update::cleanup_leftovers();
+        let task = if update::check_enabled() {
+            Task::perform(update::check(), Message::UpdateChecked)
+        } else {
+            Task::none()
+        };
+        (App::new(storage::load()), task)
     }
 
     pub fn new(ws: Workspace) -> App {
@@ -384,6 +410,7 @@ impl App {
             dialog: None,
             status: None,
             ws_dirty: false,
+            update: UpdateState::Idle,
         };
         let tab = app.new_tab(Request::default(), None);
         app.tabs.push(tab);

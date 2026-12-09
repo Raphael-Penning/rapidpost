@@ -283,6 +283,16 @@ pub fn pill(color: Color) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// Full-width notice strip under the top bar (self-update), tinted with `color`.
+pub fn banner(color: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        text_color: Some(TEXT_PRIMARY),
+        background: Some(Background::Color(alpha(color, 0.12))),
+        border: edge(alpha(color, 0.35), 0.0, 0.0),
+        ..container::Style::default()
+    }
+}
+
 /// Danger-tinted card for request failures.
 pub fn error_card(_: &Theme) -> container::Style {
     container::Style {

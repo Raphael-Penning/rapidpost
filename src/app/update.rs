@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use rapidpost::codegen::{self, Language};
 use rapidpost::model::{Auth, Body, Collection, Environment, Item, Request, Response};
-use rapidpost::{curl, http, postman, storage};
+use rapidpost::{curl, http, postman, storage, update};
 
 use super::state::*;
 
@@ -282,8 +282,82 @@ impl App {
                     self.status = Some(format!("Saving failed: {e}"));
                 }
             }
+            Message::UpdateChecked(result) => return self.update_checked(result),
+            Message::UpdateInstall => return self.update_install(),
+            Message::UpdateInstalled(result) => {
+                if let UpdateState::Installing(release) =
+                    std::mem::replace(&mut self.update, UpdateState::Idle)
+                {
+                    self.update = match result {
+                        Ok(installed) => UpdateState::Installed(installed),
+                        Err(e) => UpdateState::Failed(release, e),
+                    };
+                    #[cfg(feature = "update-e2e")]
+                    if matches!(self.update, UpdateState::Installed(_))
+                        && std::env::var_os("RAPIDPOST_UPDATE_AUTOINSTALL").is_some()
+                    {
+                        return Task::done(Message::UpdateRelaunch);
+                    }
+                }
+            }
+            Message::UpdateRelaunch => {
+                if matches!(self.update, UpdateState::Installed(_)) {
+                    // Save first so the new instance loads the current workspace.
+                    return Task::perform(
+                        storage::save_async(self.ws.clone()),
+                        Message::UpdateSavedForRestart,
+                    );
+                }
+            }
+            Message::UpdateSavedForRestart(result) => {
+                let UpdateState::Installed(installed) = &self.update else {
+                    return Task::none();
+                };
+                match result.and_then(|()| update::relaunch(&installed.relaunch)) {
+                    Ok(()) => return iced::exit(),
+                    // Stay open: quitting now could lose the workspace or leave no app running.
+                    Err(e) => self.status = Some(format!("Restart failed: {e}")),
+                }
+            }
+            Message::UpdateOpenPage => {
+                let page = match &self.update {
+                    UpdateState::Available(r) | UpdateState::Installing(r) | UpdateState::Failed(r, _) => {
+                        Some(r.page_url.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(Err(e)) = page.map(|url| update::open_in_browser(&url)) {
+                    self.status = Some(e);
+                }
+            }
+            Message::UpdateDismiss => {
+                if !matches!(self.update, UpdateState::Installing(_)) {
+                    self.update = UpdateState::Idle;
+                }
+            }
         }
         Task::none()
+    }
+
+    fn update_checked(&mut self, result: Result<Option<update::Release>, String>) -> Task<Message> {
+        // A failed or empty check stays silent: the app works the same without it.
+        if let Ok(Some(release)) = result {
+            self.update = UpdateState::Available(release);
+            #[cfg(feature = "update-e2e")]
+            if std::env::var_os("RAPIDPOST_UPDATE_AUTOINSTALL").is_some() {
+                return self.update_install();
+            }
+        }
+        Task::none()
+    }
+
+    fn update_install(&mut self) -> Task<Message> {
+        let release = match &self.update {
+            UpdateState::Available(r) | UpdateState::Failed(r, _) => r.clone(),
+            _ => return Task::none(),
+        };
+        self.update = UpdateState::Installing(release.clone());
+        Task::perform(update::download_and_install(release), Message::UpdateInstalled)
     }
 
     fn shortcut(&mut self, shortcut: Shortcut) -> Task<Message> {

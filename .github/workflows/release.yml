@@ -97,18 +97,46 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only for assets/update-public-key.pem, the key the app verifies updates with.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          path: source
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
           merge-multiple: true
       - name: Checksums
         run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Sign checksums for the in-app updater
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::Secret UPDATE_SIGNING_KEY is not set; refusing to publish an unsigned release."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/update-signing-key.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          openssl pkeyutl -sign -inkey "$key" -rawin -in artifacts/SHA256SUMS.txt -out "$RUNNER_TEMP/sums.sig"
+          rm -f "$key"
+          # Fails the release if the secret does not match the key shipped in the app.
+          openssl pkeyutl -verify -pubin -inkey source/assets/update-public-key.pem -rawin \
+            -in artifacts/SHA256SUMS.txt -sigfile "$RUNNER_TEMP/sums.sig"
+          base64 -w0 "$RUNNER_TEMP/sums.sig" > artifacts/SHA256SUMS.txt.sig
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Pre-release tags (v2.0.0-rc.1) must not become "latest": the in-app updater only
+          # reads the latest release and ignores pre-releases.
+          prerelease=()
+          [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
           # Fails if the release already exists: published assets are never replaced.
-          gh release create "$TAG" artifacts/* \
+          gh release create "$TAG" artifacts/* "${prerelease[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --title "RapidPost $TAG" \
             --verify-tag \
