@@ -6,4 +6,5 @@ pub mod http;
 pub mod model;
 pub mod postman;
 pub mod storage;
+pub mod update;
 pub mod vars;
